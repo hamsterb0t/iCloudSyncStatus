@@ -227,6 +227,7 @@ namespace ICloudSyncStatus
             try
             {
                 Cloud.CloudOnly(f, id); Eq(Cf.ItemId(f), id, "item id"); Shell.SetPinned(f, true); Thread.Sleep(500);
+                Is(Util.Pinned(0x480020) && !Util.Pinned(0x580020), "excluded files are not on their way");
                 Engine e = Eng(r, "data-down"); e.StagingDir = st; e.Start(); Snapshot s = Scan(e); Eq(s.Down.Count, 1, "waiting for its download");
                 using (FileStream w = new FileStream(st + "\\" + id + ".bin", FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete))
                     for (int i = 0; i < 6; i++) { w.Write(new byte[500000], 0, 500000); w.Flush(); Thread.Sleep(1000); s = e.GetSnapshot(); }

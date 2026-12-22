@@ -184,9 +184,10 @@ namespace ICloudSyncStatus
 
     static class Util
     {
-        public const int PINNED = 0x80000, RECALL = 0x400000, OFFLINE = 0x1000;
+        public const int PINNED = 0x80000, UNPINNED = 0x100000, RECALL = 0x400000, OFFLINE = 0x1000;
         public static bool CloudOnly(int a) { return (a & (RECALL | OFFLINE)) != 0; }
-        public static bool Pinned(int a) { return (a & PINNED) != 0; }
+        // Pinned and unpinned at once means "excluded": iCloud has given up on the item, and nothing is on its way
+        public static bool Pinned(int a) { return (a & (PINNED | UNPINNED)) == PINNED; }
         // Has content on this PC that iCloud has not confirmed yet
         public static bool UploadPending(FileRec r)
         {
