@@ -30,8 +30,9 @@ namespace ICloudSyncStatus
     class PendingItem
     {
         public string Path; public long Size; public bool Upload;
-        public long Done = -1; public double Speed; public DateTime Since; // Done<0: progress unknown
-        public bool Stale(DateTime now) { return Upload && (now - Since).TotalMinutes > 30; }
+        public long Done = -1; public double Speed; public DateTime Since, Alive; // Done<0: progress unknown. Alive: last time any upload finished
+        // Waiting for too long: half an hour, plus the time that a file of this size needs on a slow line (0.5 MB/s)
+        public bool Stale(DateTime now) { return Upload && (now - (Alive > Since ? Alive : Since)).TotalSeconds > 1800 + Size / 500000.0; }
     }
 
     class Transfer
@@ -260,7 +261,12 @@ namespace ICloudSyncStatus
             try
             {
                 string tmp = path + ".new";
-                File.WriteAllLines(tmp, lines, new UTF8Encoding(false));
+                // Written through to the disk before the rename: after a power failure the file is either old or new, never empty
+                using (FileStream f = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+                {
+                    byte[] b = new UTF8Encoding(false).GetBytes(string.Concat(lines.Select(l => l + "\r\n")));
+                    f.Write(b, 0, b.Length); f.Flush(true);
+                }
                 if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
                 return true;
             }

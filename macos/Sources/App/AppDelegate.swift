@@ -39,7 +39,7 @@ final class Model: ObservableObject {
     }
     var activities: [Activity] { snap.activities.filter { hit(rel($0.path)) } }
     var pending: [Pending] { snap.pending.filter { hit(rel($0.path)) } }
-    var problems: [Problem] { snap.problems.filter { hit(rel($0.path), $0.reason) } }
+    var problems: [Problem] { snap.problems.filter { hit(rel($0.path), $0.text) } }
     func rel(_ p: String) -> String { p.hasPrefix(snap.root + "/") ? String(p.dropFirst(snap.root.count + 1)) : p.replacingOccurrences(of: NSHomeDirectory() + "/", with: "") }
     func folder(_ p: String) -> String { let r = FS.parent(rel(p)); return r.isEmpty ? "iCloud Drive" : r }
 
@@ -54,7 +54,7 @@ final class Model: ObservableObject {
     func download(_ p: String) { run { try FileManager.default.startDownloadingUbiquitousItem(at: Cloud.url(p)) } }
     func freeUp(_ p: String) { run { try FileManager.default.evictUbiquitousItem(at: Cloud.url(p)) } }
     private func run(_ f: @escaping () throws -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async { do { try f() } catch { DispatchQueue.main.async { self.info("iCloud Drive", error.localizedDescription) } } }
+        DispatchQueue.global(qos: .userInitiated).async { do { try f() } catch { DispatchQueue.main.async { self.later("iCloud Drive", error.localizedDescription) } } }
     }
     func statusClicked() {
         switch snap.state {
@@ -70,7 +70,7 @@ final class Model: ObservableObject {
         guard !demo, ask(L.t("menu.restart"), L.t("restart.ask"), L.t("restart.short")) else { return }
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/killall"); p.arguments = ["bird"] // macOS starts it again at once
         try? p.run(); p.waitUntilExit()
-        engine?.rescan()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { self.engine?.rescan() } // it needs a moment before it answers
     }
     func why(_ p: Problem) { info(L.t("why.title"), L.t(p.why)) }
 
@@ -84,28 +84,32 @@ final class Model: ObservableObject {
             var s = [L.n("names.done", ok)]
             if wait > 0 { s.append(L.n(self.autoFix ? "names.waitAuto" : "names.wait", wait)) }
             if no > 0 { s.append(L.n("names.blocked", no)) }
-            self.info(L.t("names.title"), s.joined(separator: "\n"))
+            self.later(L.t("names.title"), s.joined(separator: "\n"))
         }
     }
     func askUndo() {
         guard let e = engine, ask(L.t("names.undo"), L.n("names.undo.ask", snap.undoable), L.t("names.undo.btn")) else { return }
         autoFix = false
-        e.undoNames { self.info(L.t("names.undo"), L.n("names.undone", $0)) }
+        e.undoNames { self.later(L.t("names.undo"), L.n("names.undone", $0)) }
     }
     func otherFolder() {
         let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.message = L.t("names.other.sub")
         NSApp.activate(ignoringOtherApps: true)
         guard p.runModal() == .OK, let u = p.url, let e = engine else { return }
-        let path = u.path
-        if FS.under(path, e.root) { askFixNames(); return } // iCloud Drive has its own, sync-aware way
+        let path = u.resolvingSymlinksInPath().path, home = NSHomeDirectory()
+        if e.watches(path) { if snap.nameIssues.isEmpty { info(L.t("names.title"), L.t("names.none")) } else { askFixNames() }; return } // iCloud Drive has its own, sync-aware way
+        // Other places that sync: not without the same care
+        if FS.under(path, home + "/Library") || FileManager.default.isUbiquitousItem(at: u) { info(L.t("names.other"), L.t("names.other.no")); return }
         if FS.under(e.root, path) || ["/", "/Users", "/Volumes", NSHomeDirectory()].contains(path) || path.hasPrefix("/System") || path.hasPrefix("/Library") || path.hasPrefix("/Applications") { info(L.t("names.other"), L.t("names.other.no")); return }
         guard ask(L.t("names.other"), path + "\n\n" + L.t("names.other.ask"), L.t("names.fix")) else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Names.fixFolder(path)
-            DispatchQueue.main.async { self.info(L.t("names.other"), L.n("names.done", r.0) + (r.1 > 0 ? "\n" + L.n("names.blocked", r.1) : "")) }
+            DispatchQueue.main.async { self.later(L.t("names.other"), L.n("names.done", r.0) + (r.1 > 0 ? "\n" + L.n("names.blocked", r.1) : "")) }
         }
     }
 
+    /// From a background result: outside the main queue's own block, so that the status keeps moving behind the alert
+    func later(_ title: String, _ text: String) { RunLoop.main.perform { self.info(title, text) } }
     func info(_ title: String, _ text: String) { _ = ask(title, text, L.t("ok"), nil, cancel: false) }
     func ask(_ title: String, _ text: String, _ yes: String, _ extra: NSView? = nil, cancel: Bool = true) -> Bool {
         let a = NSAlert(); a.messageText = title; a.informativeText = text; a.addButton(withTitle: yes)
@@ -125,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         if let id = Bundle.main.bundleIdentifier, let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current }) { other.activate(options: []); NSApp.terminate(nil); return }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("iCloudSyncStatus")
         let engine = Engine(root: option("--root") ?? Engine.defaultRoot, dataDir: option("--data").map { URL(fileURLWithPath: $0) } ?? dir)
+        if option("--root") != nil { engine.status = { var s = Cloud.status($0, $1); s.unsure = false; return s } } // a test folder is not in iCloud
         model = Model(engine: engine); model.applyTheme()
         model.openSettings = { [weak self] in self?.showSettings() }
 

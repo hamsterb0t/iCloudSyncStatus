@@ -68,7 +68,7 @@ namespace ICloudSyncStatus
         static void Move(string from, string to)
         {
             Directory.CreateDirectory(Native.Lp(Util.SafeParent(to)));
-            if (IsDir(from)) Directory.Move(Native.Lp(from), Native.Lp(to)); else File.Move(Native.Lp(from), Native.Lp(to));
+            if (IsDir(from)) Directory.Move(Native.Full(from), Native.Full(to)); else File.Move(Native.Full(from), Native.Full(to));
         }
 
         // Moving must be a rename, never a copy: staging has to be on the volume of iCloud Drive
@@ -88,29 +88,51 @@ namespace ICloudSyncStatus
             return Util.WriteLines(Path.Combine(dir, "journal.tsv"), l.Select(kv => kv.Key + "\t" + kv.Value));
         }
 
-        // Puts back what an interrupted repair (power loss, crash) left in staging
+        readonly object stagingLock = new object(); // held while files are outside iCloud Drive
+        DateTime nextRecover = DateTime.MinValue;
+
+        // Puts back what an interrupted repair (power loss, crash, a locked file) left in staging
         internal int RecoverStaging()
         {
+            if (!Monitor.TryEnter(stagingLock)) return 0;
             int n = 0;
             try
             {
                 if (!Directory.Exists(StagingRoot) || !Directory.Exists(Root)) return 0;
                 foreach (string s in Directory.GetDirectories(StagingRoot))
                 {
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(Util.SafeName(s), @"^\d{8}-\d{6}$")) continue; // not ours
                     string j = Path.Combine(s, "journal.tsv");
-                    if (!File.Exists(j)) { RemoveEmpty(s); continue; }
                     bool all = true;
-                    foreach (string l in File.ReadAllLines(j, Encoding.UTF8))
+                    foreach (string l in File.Exists(j) ? File.ReadAllLines(j, Encoding.UTF8) : new string[0])
                     {
                         string[] p = l.Split('\t');
                         if (p.Length != 2 || !Exists(p[1])) continue;
                         try { Move(p[1], Unique(p[0])); n++; } catch { all = false; }
                     }
-                    if (all) { try { File.Delete(j); } catch { } RemoveEmpty(s); }
+                    // Whatever the journal does not know: the folders in staging repeat the original paths
+                    if (all) all = PutBack(s, Root, ref n);
+                    if (all) { try { File.Delete(j); File.Delete(j + ".new"); } catch { } RemoveEmpty(s); }
                 }
             }
             catch { }
+            finally { Monitor.Exit(stagingLock); }
             return n;
+        }
+
+        static bool PutBack(string from, string to, ref int n)
+        {
+            bool all = true; List<KeyValuePair<string, bool>> l = new List<KeyValuePair<string, bool>>();
+            if (!Cf.List(from, delegate (Cf.WFD w) { l.Add(new KeyValuePair<string, bool>(w.Name, (w.Attr & 0x10) != 0)); })) return false;
+            foreach (KeyValuePair<string, bool> e in l)
+            {
+                string f = Util.Combine(from, e.Key), t = Util.Combine(to, e.Key);
+                if (e.Key == "journal.tsv" || e.Key == "journal.tsv.new") continue;
+                if (e.Value && IsDir(t)) { if (!PutBack(f, t, ref n)) all = false; continue; }
+                if (e.Value && !FilesUnder(f).Any()) continue; // an empty container
+                try { Move(f, Unique(t)); n++; } catch { all = false; }
+            }
+            return all;
         }
 
         // Deletes folders only while they are empty
@@ -124,11 +146,24 @@ namespace ICloudSyncStatus
             catch { }
         }
 
-        string Backup(string root, string backup, List<string> notes, ref int count)
+        string Backup(string root, string backup, ref int count)
         {
             IEnumerable<string> list;
             try { list = IsDir(root) ? FilesUnder(root) : new[] { root }; }
             catch (Exception ex) { return ex.Message; }
+            // Copies need the full size, and cloud-only files are downloaded as well
+            long need = 0; List<string> made = new List<string>();
+            foreach (string f in list) { FileRec r; bool d; if (Cf.Stat(f, out r, out d) && !d) need += Util.CloudOnly(r.Attr) ? r.Size * 2 : r.Size; }
+            try { if (new DriveInfo(Path.GetPathRoot(DataDir)).AvailableFreeSpace < need + (1L << 30)) return L.T("repair.noSpace", Util.FormatSize(need + (1L << 30))); } catch { }
+            string why = BackupFiles(list, backup, made);
+            if (why == null) { count += made.Count; return null; }
+            foreach (string m in made) { try { File.Delete(Native.Lp(m)); } catch { } } // half a backup only takes up space; the originals were not touched
+            RemoveEmpty(backup);
+            return why;
+        }
+
+        string BackupFiles(IEnumerable<string> list, string backup, List<string> made)
+        {
             foreach (string f in list)
             {
                 FileRec r; bool d;
@@ -146,9 +181,8 @@ namespace ICloudSyncStatus
                     FixStatus = L.T("repair.backingUp", name);
                     string dest = Util.Combine(backup, f.Substring(Root.Length).TrimStart('\\'));
                     Directory.CreateDirectory(Native.Lp(Util.SafeParent(dest)));
-                    File.Copy(Native.Lp(f), Native.Lp(dest), true);
+                    made.Add(dest); File.Copy(Native.Full(f), Native.Full(dest), true);
                     if (new FileInfo(Native.Lp(dest)).Length != new FileInfo(Native.Lp(f)).Length) return L.T("repair.backupFailed", name, "size");
-                    count++;
                 }
                 catch (Exception ex) { return L.T("repair.backupFailed", name, ex.Message); }
             }
@@ -158,17 +192,24 @@ namespace ICloudSyncStatus
         // Back up, move out of iCloud Drive, wait, move back in: iCloud then uploads the items as new ones
         public string Reupload(List<string> roots)
         {
+            // A name repair that is still running would change paths underneath
+            for (int i = 0; namesBusy && i < 900 && !stopping; i++) Thread.Sleep(100);
+            lock (stagingLock) return ReuploadLocked(roots);
+        }
+
+        string ReuploadLocked(List<string> roots)
+        {
             string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
             string backup = Path.Combine(DataDir, "backup", stamp), staging = Path.Combine(StagingRoot, stamp);
             List<KeyValuePair<string, string>> moved = new List<KeyValuePair<string, string>>();
-            List<string> notes = new List<string>();
+            List<string> notes = new List<string>(), left = new List<string>();
             int backedUp = 0, back = 0;
             try
             {
                 foreach (string root in roots)
                 {
                     if (stopping) break;
-                    string name = Util.SafeName(root), why = Backup(root, backup, notes, ref backedUp);
+                    string name = Util.SafeName(root), why = Backup(root, backup, ref backedUp);
                     if (why != null) { notes.Add(L.T("repair.untouched", name, why)); continue; }
                     FixStatus = L.T("repair.movingOut", name);
                     string st = Util.Combine(staging, root.Substring(Root.Length).TrimStart('\\'));
@@ -201,7 +242,7 @@ namespace ICloudSyncStatus
                         catch (Exception ex)
                         {
                             if (attempt < 4) { Thread.Sleep(500); continue; }
-                            notes.Add(L.T("repair.leftAt", name, kv.Value, ex.Message)); break;
+                            left.Add(L.T("repair.leftAt", name, kv.Value, ex.Message)); nextRecover = DateTime.Now.AddMinutes(1); break; // tried again later
                         }
                     }
                 }
@@ -209,6 +250,7 @@ namespace ICloudSyncStatus
                 FixStatus = null; RequestRescan(2);
             }
             string msg = back > 0 ? L.N("repair.done", back) : L.T("repair.nothing");
+            if (left.Count > 0) msg += "\n\n" + string.Join("\n", left); // never shortened
             if (backedUp > 0) msg += "\n\n" + L.N("repair.backup", backedUp, backup);
             if (notes.Count > 0) msg += "\n\n" + string.Join("\n", notes.Take(10));
             return msg;

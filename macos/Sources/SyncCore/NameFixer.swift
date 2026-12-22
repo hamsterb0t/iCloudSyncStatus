@@ -21,7 +21,8 @@ extension Engine {
         // The split name came back twice: stop, so that two devices never fight over it
         if history.filter({ Names.identical($0.from, path) && now.timeIntervalSince1970 - $0.run < 7 * 86400 }).count >= 2 { return .blocked("name.returns") }
         if live[path] != nil || !status(path, e).settled { return .wait }
-        if !dir && e.mtime <= now.timeIntervalSince1970 && now.timeIntervalSince1970 - e.mtime < settleSeconds { return .wait }
+        let age = Date().timeIntervalSince1970 - e.mtime // from now, not from the start of a long run
+        if !dir && age >= 0 && age < settleSeconds { return .wait }
         if dir {
             if files.values.contains(where: { FS.under($0.path, path) && Engine.isPending($0) }) { return .wait }
             if nameIssues.keys.contains(where: { $0 != path && FS.under($0, path) && nameBlocked[$0] == nil }) { return .wait } // inside first
@@ -111,16 +112,26 @@ extension Engine {
     func saveHistory() { if history.count > 5000 { history.removeFirst(history.count - 5000) }; save("names.tsv", history.map(\.line)) }
     var undoable: Int { history.last.map { l in history.filter { $0.run == l.run }.count } ?? 0 }
 
-    /// Puts the names of the last run back and turns the automatic repair off
+    /// Puts the names of the last run back, newest first and one at a time. What fails stays in the list and can be tried again
     public func undoNames(_ done: @escaping (Int) -> Void) {
         q.async {
             guard !self.namesBusy, let l = self.history.last else { DispatchQueue.main.async { done(0) }; return }
-            self.autoFix = false
-            let run = self.history.filter { $0.run == l.run }
-            self.history.removeAll { $0.run == l.run }; self.saveHistory()
-            let n = run.reversed().filter { Engine.move($0.to, $0.from) == 0 }.count
-            self.wantFull = true; self.tick()
-            DispatchQueue.main.async { done(n) }
+            self.autoFix = false; self.namesBusy = true; self.publish()
+            self.undoNext(self.history.filter { $0.run == l.run }.reversed(), 0) { n in
+                self.namesBusy = false; self.saveHistory(); self.wantFull = true; self.tick()
+                DispatchQueue.main.async { done(n) }
+            }
         }
+    }
+    private func undoNext(_ l: [NameFix], _ n: Int, _ end: @escaping (Int) -> Void) {
+        guard let f = l.first, !stopped else { end(n); return }
+        let rest = Array(l.dropFirst())
+        func next(_ n: Int) { q.async { self.undoNext(rest, n, end) } }
+        let e = FS.info(f.to)
+        if let e = e, !status(f.to, e).settled || Engine.move(f.to, f.from) != 0 { next(n); return }
+        history.removeAll { $0.run == f.run && Names.identical($0.from, f.from) }; saveHistory()
+        if e == nil { next(n); return } // deleted or moved meanwhile
+        ownRenames[f.from] = Date()
+        confirm(f.from, until: Date().addingTimeInterval(confirmSeconds), good: 0) { ok in if ok { next(n + 1) } else { end(n + 1) } }
     }
 }

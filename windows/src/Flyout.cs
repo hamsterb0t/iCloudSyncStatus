@@ -560,7 +560,7 @@ namespace ICloudSyncStatus
             if (s.NameIssues.Count > 8) list += "\n  … +" + (s.NameIssues.Count - 8).ToString("N0", L.Culture);
             bool[] auto = { true };
             if (!Dialog.Show(L.T("names.title"), L.N("names.ask", s.NameIssues.Count) + "\n\n" + list + "\n\n" + L.T("names.safety"), L.T("names.fix"), L.T("cancel"), L.T("names.auto"), auto)) return;
-            if (auto[0]) { settings.Set("fixNames", "1"); engine.AutoFixNames = true; }
+            settings.Set("fixNames", auto[0] ? "1" : "0"); engine.AutoFixNames = auto[0];
             engine.FixNames(delegate (int ok, int wait, int blocked)
             {
                 string t = L.N("names.done", ok);
@@ -572,7 +572,7 @@ namespace ICloudSyncStatus
         void Post(Action a) { try { BeginInvoke(a); } catch (InvalidOperationException) { } }
 
         // ── repairs
-        public bool Busy { get { return busy || restarting || snap.FixStatus != null; } }
+        public bool Busy { get { return busy || restarting || engine.FixStatus != null; } }
 
         static string FixLabel(SyncError e)
         {
@@ -612,7 +612,7 @@ namespace ICloudSyncStatus
             List<SyncError> el = includeErrors ? snap.Errors.ToList() : new List<SyncError>();
             stale.AddRange(el.Where(e => e.LocalCopy != null && !e.LocalSynced).Select(e => e.LocalCopy));
             List<KeyValuePair<string, string>> trash = includeErrors ? engine.TrashedByICloud() : new List<KeyValuePair<string, string>>();
-            int restoreOrig = trash.Count;
+            List<string> orig = trash.Where(x => x.Value != null).Select(x => x.Value).ToList(); int restoreOrig = orig.Count;
             HashSet<string> have = new HashSet<string>(trash.Select(x => x.Key), StringComparer.OrdinalIgnoreCase);
             foreach (SyncError e in el) if (e.LocalCopy == null && e.TrashCopy != null && have.Add(e.TrashCopy)) trash.Add(new KeyValuePair<string, string>(e.TrashCopy, null));
             List<string> roots = engine.StuckRoots(stale);
@@ -620,21 +620,19 @@ namespace ICloudSyncStatus
             foreach (KeyValuePair<string, string> kv in trash)
                 if (kv.Value != null && !roots.Any(r => Util.Under(kv.Value, r)))
                     roots.AddRange(engine.StuckRoots(new[] { kv.Value }).Where(r => !Util.Same(r, kv.Value) && !roots.Contains(r)));
-            List<SyncError> done = el.Where(e => e.LocalCopy != null && e.LocalSynced).ToList();
-            int manual = el.Count(e => e.Kind == ErrKind.PathTooLong || e.Kind == ErrKind.NameConflict);
-            int others = el.Count(e => e.LocalCopy == null && e.TrashCopy == null) - manual;
+            // A file of the same name elsewhere may be the same file or not: only the user can tell
+            int same = el.Count(e => e.LocalCopy != null && e.LocalSynced), long_ = el.Count(e => e.Kind == ErrKind.PathTooLong || e.Kind == ErrKind.NameConflict), manual = same + long_;
+            int others = el.Count(e => e.LocalCopy == null && e.TrashCopy == null) - long_;
 
             List<string> lines = new List<string>();
-            if (restoreOrig > 0) lines.Add("• " + L.N("plan.restore", restoreOrig));
+            if (restoreOrig > 0) lines.Add("• " + L.N("plan.restore", restoreOrig) + "\n" + Bullets(orig));
             if (roots.Count > 0) lines.Add("• " + L.N("plan.reupload", roots.Count) + "\n" + Bullets(roots));
-            if (trash.Count > restoreOrig) lines.Add("• " + L.N("plan.recover", trash.Count - restoreOrig, L.T("repair.folder")));
-            if (done.Count > 0) lines.Add("• " + L.N("plan.done", done.Count));
+            if (trash.Count > restoreOrig) lines.Add("• " + L.N("plan.recover", trash.Count - restoreOrig, L.T("repair.folder")) + "\n" + Bullets(trash.Where(x => x.Value == null).Select(x => x.Key).ToList()));
             if (others > 0) lines.Add("• " + L.N("plan.restart", others));
             HideFlyout();
             string note = manual > 0 ? "\n\n" + L.N("plan.manual", manual) : "";
             if (lines.Count == 0) { Dialog.Info(L.T("fixAll"), L.T("plan.nothing") + note); return; }
             if (!Dialog.Ask(L.T("fixAll"), string.Join("\n\n", lines) + (roots.Count > 0 ? "\n\n" + L.T("reupload.server") : "") + note, L.T("fixAll"))) return;
-            if (done.Count > 0) engine.Ignore(done.Select(e => e.Key).ToList());
             if (roots.Count + trash.Count > 0 || others > 0) RunFix(roots, trash, others > 0); else Refresh2();
         }
 
@@ -688,6 +686,7 @@ namespace ICloudSyncStatus
 
         void RenameFile(string path)
         {
+            if (Busy) return; // the file may be on its way right now
             FileRec r; bool d; if (path == null || !Cf.Stat(path, out r, out d)) return;
             HideFlyout();
             string dir = Util.SafeParent(path), ext = Util.Ext(path), cur = Util.SafeName(path); cur = cur.Substring(0, cur.Length - ext.Length);

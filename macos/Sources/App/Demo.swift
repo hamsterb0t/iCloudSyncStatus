@@ -34,7 +34,7 @@ enum Demo {
         case "problems":
             s.problems = [
                 Problem(path: photos + "/" + f("졸업 앨범.zip", "Yearbook.zip"), reason: f("iCloud 저장 공간이 부족합니다.", "Your iCloud storage is full."), why: "why.other"),
-                Problem(path: docs + "/" + f("회의록.pdf", "Meeting.pdf"), reason: L.t("name.taken"), why: "why.name"),
+                Problem(path: docs + "/" + f("회의록.pdf", "Meeting.pdf"), reason: "name.taken", why: "why.name"),
             ]
         case "names": s.autoFix = false; s.nameIssues = (1...14).map { docs + "/\($0)" }
         default: break

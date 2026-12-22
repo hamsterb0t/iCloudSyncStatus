@@ -5,8 +5,10 @@ import Foundation
 
 public struct Entry: Equatable {
     public var name: String
-    public var isDir = false, isLink = false, dataless = false
-    public var ino: UInt64 = 0, size: Int64 = 0, mtime: Double = 0
+    public var isDir = false, isLink = false, dataless = false, placeholder = false // placeholder: macOS 13, stored as ".name.icloud"
+    public var ino: UInt64 = 0, size: Int64 = 0, mtime: Double = 0, ctime: Double = 0
+    /// Same content; the change time also moves when iCloud only writes its notes
+    public static func == (a: Entry, b: Entry) -> Bool { a.name == b.name && a.isDir == b.isDir && a.dataless == b.dataless && a.ino == b.ino && a.size == b.size && a.mtime == b.mtime }
     public init(name: String, isDir: Bool = false, dataless: Bool = false, ino: UInt64 = 0, size: Int64 = 0, mtime: Double = 0) {
         self.name = name; self.isDir = isDir; self.dataless = dataless; self.ino = ino; self.size = size; self.mtime = mtime
     }
@@ -15,7 +17,7 @@ public struct Entry: Equatable {
         let kind = s.st_mode & S_IFMT
         isDir = kind == S_IFDIR; isLink = kind == S_IFLNK
         dataless = s.st_flags & 0x4000_0000 != 0 // SF_DATALESS: the content is only in the cloud
-        ino = UInt64(s.st_ino); size = Int64(s.st_size); mtime = Double(s.st_mtimespec.tv_sec) + Double(s.st_mtimespec.tv_nsec) / 1e9
+        ino = UInt64(s.st_ino); size = Int64(s.st_size); mtime = Double(s.st_mtimespec.tv_sec) + Double(s.st_mtimespec.tv_nsec) / 1e9; ctime = Double(s.st_ctimespec.tv_sec)
     }
 }
 

@@ -1,6 +1,7 @@
 // Watches iCloud Drive. It only reads, except for file name repairs (NameFixer.swift).
 import CoreServices
 import Foundation
+import os
 
 private var links: [Engine.Link] = [] // one per started event stream, a few bytes each
 
@@ -21,12 +22,15 @@ public final class Engine {
     var files: [String: Rec] = [:], dirs: [String: Dir] = [:]
     var activities: [Activity] = [], ignored: Set<String> = [], changed: Set<String> = []
     var wantFull = true, scanned = false, scanning = false, access = true, exists = true, visible = false, lastScan: Date?, sweepKeys: [String] = [], sweepAt = 0
+    var recheck: [String: Date] = [:], scanRoots: [String] = [], lastUpload = Date.distantPast // recheck: just changed, iCloud may not have noticed yet
     var hiddenProblems: Set<String>?, hiddenStale: Set<String>?
     var net: [String: (UInt32, UInt32)] = [:], netAt = Date(), netDown = 0.0, netUp = 0.0
     // name repair
     var nameIssues: [String: Bool] = [:], nameBlocked: [String: String] = [:], history: [NameFix] = [], nextNameFix = Date.distantPast, autoFix = false, namesBusy = false, ownRenames: [String: Date] = [:]
     public var settleSeconds = 10.0, confirmSeconds = 60.0
-    var stopped = false
+    // Readable at once from every thread, so that a long scan ends when the app quits
+    private let stopFlag = OSAllocatedUnfairLock(initialState: false)
+    var stopped: Bool { get { stopFlag.withLock { $0 } } set { stopFlag.withLock { $0 = newValue } } }
 
     public static var defaultRoot: String { NSHomeDirectory() + "/Library/Mobile Documents/com~apple~CloudDocs" }
 
@@ -55,7 +59,7 @@ public final class Engine {
         t.setEventHandler { [weak self] in self?.tick() }
         t.resume(); timer = t
     }
-    public func stop() { q.sync { stopped = true; timer?.cancel(); timer = nil; closeStream() } }
+    public func stop() { stopped = true; q.sync { timer?.cancel(); timer = nil; closeStream() } }
     public func rescan() { q.async { self.wantFull = true; self.nameBlocked = [:]; self.tick() } }
     /// Runs one round now and returns the result (tests)
     public func step(full: Bool = false) -> Snapshot { q.sync { if full { wantFull = true }; tick(); return snapshot() } }
@@ -81,7 +85,7 @@ public final class Engine {
         if scanned { nameTick(now) }
         publish()
         // Progress objects belong to the main thread
-        let folders = Set(files.values.lazy.filter { Engine.isPending($0) }.prefix(300).map(\.parent)).union(dirs.count < 60 ? Set(dirs.keys) : [root])
+        let folders = Set(files.values.lazy.filter { Engine.isPending($0) }.prefix(300).map(\.parent)).union(dirs.count < 60 ? Set(dirs.keys) : []).union([root])
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             self.transfers.watch(folders)
@@ -93,6 +97,9 @@ public final class Engine {
     func publish() { let s = snapshot(); if let f = onChange { DispatchQueue.main.async { f(s) } } }
 
     static func isPending(_ r: Rec) -> Bool { !r.s.ignored && (r.s.downloading || r.s.uploading || (!r.s.uploaded && !r.s.inCloudOnly)) }
+
+    /// Is this inside a folder that the app watches? (any thread)
+    public func watches(_ p: String) -> Bool { roots().contains { FS.under(p, $0) } }
 
     /// Folders to look at: iCloud Drive, plus Desktop and Documents when macOS keeps them in iCloud
     func roots() -> [String] {
@@ -112,7 +119,7 @@ public final class Engine {
             guard let l = FS.list(p) else { continue }
             covered.insert(p)
             for var e in l where !Engine.skip(e.name) && !e.isLink {
-                if e.name.hasPrefix(".") { // macOS 13 keeps ".name.icloud" in place of a file that is only in the cloud
+                if e.name.hasPrefix(".") { e.placeholder = true // macOS 13 keeps ".name.icloud" in place of a file that is only in the cloud
                     e.name = String(e.name.dropFirst().dropLast(7)); e.dataless = true; e.size = 0
                 }
                 let path = p + "/" + e.name
@@ -122,8 +129,13 @@ public final class Engine {
                     continue
                 }
                 // Asking iCloud is the slow part, so settled files that did not change are not asked again
-                if let o = files[path], o.e == e, Names.identical(o.e.name, e.name), o.s.settled { f[path] = o; continue }
-                f[path] = Rec(path: path, parent: p, e: e, s: status(path, e), since: files[path]?.since ?? (e.mtime > 0 && !scanned ? Date(timeIntervalSince1970: min(e.mtime, now.timeIntervalSince1970)) : now))
+                // (packages always are: their own date does not show changes deeper inside)
+                let o = files[path]
+                if let o = o, !e.isDir, o.e == e, Names.identical(o.e.name, e.name), o.s.settled { f[path] = o; continue }
+                if scanned && o?.e != e { recheck[path] = now }
+                // Waiting since: known, or on the first look the latest date the file has
+                let since = o.map { Engine.isPending($0) ? $0.since : now } ?? (scanned ? now : Date(timeIntervalSince1970: min(max(e.mtime, e.ctime), now.timeIntervalSince1970)))
+                f[path] = Rec(path: path, parent: p, e: e, s: status(path, e), since: since)
             }
         }
     }
@@ -137,7 +149,7 @@ public final class Engine {
         exists = true; access = true; wantFull = false; scanning = true
         if !scanned { publish() }
         changed = []
-        let rs = roots(); openStream(rs)
+        let rs = roots(); scanRoots = rs; openStream(rs)
         var f: [String: Rec] = [:], d: [String: Dir] = [:], cov: Set<String> = []
         walk(rs, deep: { _ in true }, files: &f, dirs: &d, covered: &cov)
         apply(f, d, cov)
@@ -149,6 +161,10 @@ public final class Engine {
         var f: [String: Rec] = [:], d: [String: Dir] = [:], cov: Set<String> = []
         let rs = roots()
         let known = c.compactMap { p in rs.first { $0 == p } ?? dirs[p]?.path } // in the spelling of the disk
+        // A change deep inside a package belongs to the package, which the list shows as one file
+        for var p in c where dirs[p] == nil {
+            while p.count > 1 && dirs[p] == nil && !rs.contains(p) { if let r = files[p] { recheck[r.path] = Date(); break }; p = FS.parent(p) }
+        }
         walk(known, deep: { self.dirs[$0] == nil }, files: &f, dirs: &d, covered: &cov)
         apply(f, d, cov)
         lastScan = Date()
@@ -194,8 +210,9 @@ public final class Engine {
         files.merge(f) { $1 }; dirs.merge(d) { $1 }
 
         for k in nameIssues.keys where covers(FS.parent(k)) { nameIssues[k] = nil }
-        for p in f.values.lazy.map({ ($0.path, false) }) where Names.broken(FS.name(p.0)) && !Names.protected(p.0, root: root) { nameIssues[p.0] = p.1 }
-        for p in d.values.lazy.map({ ($0.path, true) }) where Names.broken(FS.name(p.0)) && !Names.protected(p.0, root: root) { nameIssues[p.0] = p.1 }
+        for r in f.values where !r.e.placeholder && Names.broken(FS.name(r.path)) && !guarded(r.path) { nameIssues[r.path] = false }
+        for x in d.values where Names.broken(FS.name(x.path)) && !guarded(x.path) { nameIssues[x.path] = true }
+        for (k, why) in nameBlocked where nameIssues[k] == nil || (why == "name.taken" && FS.info(Engine.fixed(k)).map { $0.ino == FS.info(k)?.ino } ?? true) { nameBlocked[k] = nil } // solved
 
         if !scanned && activities.isEmpty { // first start: show the latest files instead of an empty list
             note(files.values.filter { $0.s.settled && !$0.s.inCloudOnly && $0.e.mtime < now.timeIntervalSince1970 }.sorted { $0.e.mtime > $1.e.mtime }.prefix(30).reversed()
@@ -203,7 +220,10 @@ public final class Engine {
         }
     }
 
+    func guarded(_ p: String) -> Bool { Names.protected(p, root: scanRoots.first { FS.under(p, $0) } ?? root) }
+
     func note(_ n: [Activity]) {
+        if n.contains(where: { $0.kind == .uploaded }) { lastUpload = Date() }
         let now = Date(); ownRenames = ownRenames.filter { now.timeIntervalSince($0.value) < 30 }
         let l = n.filter { !($0.kind != .nameFixed && ownRenames[$0.path] != nil) }
         if l.isEmpty { return }
@@ -214,7 +234,9 @@ public final class Engine {
 
     /// Files in transit are asked every round
     func poll() {
-        update(files.values.lazy.filter { Engine.isPending($0) || $0.s.error != nil }.prefix(300).map(\.path))
+        let now = Date(); recheck = recheck.filter { now.timeIntervalSince($0.value) < 120 }
+        if live.values.contains(where: \.upload) { lastUpload = now }
+        update(files.values.lazy.filter { Engine.isPending($0) || $0.s.error != nil || $0.s.unsure }.prefix(300).map(\.path) + recheck.keys.prefix(300))
     }
     /// Downloads can start without any file event, so files in the cloud are asked in turn, within a small time budget
     func sweep() {
@@ -229,9 +251,10 @@ public final class Engine {
         var notes: [Activity] = []
         for p in paths {
             guard var r = files[p] else { continue }
-            guard var e = FS.info(r.path) else { if !r.e.dataless { changed.insert(r.parent) }; continue }
-            e.name = r.e.name // the spelling only changes through a scan
-            let s = status(r.path, e)
+            var e = r.e
+            if !e.placeholder { guard let x = FS.info(r.path) else { changed.insert(r.parent); continue }; e = x; e.name = r.e.name } // the spelling only changes through a scan
+            var s = status(r.path, e)
+            if s.unsure && Engine.isPending(r) { s = r.s } // no answer is no success
             if s == r.s && e == r.e { continue }
             let was = r
             if !Engine.isPending(was) { r.since = Date() }
@@ -258,7 +281,7 @@ public final class Engine {
         s.root = root; s.activities = activities; s.rootExists = exists; s.access = access; s.scanned = scanned; s.scanning = scanning; s.lastScan = lastScan
         s.netDown = netDown; s.netUp = netUp; s.autoFix = autoFix; s.namesBusy = namesBusy; s.undoable = undoable
         s.nameIssues = nameIssues.keys.filter { nameBlocked[$0] == nil }.sorted()
-        var problems: [Problem] = nameBlocked.map { Problem(path: $0.key, reason: L.t($0.value), why: "why.name") }
+        var problems: [Problem] = nameBlocked.map { Problem(path: $0.key, reason: $0.value, why: "why.name") }
         for r in files.values {
             if r.s.inCloudOnly { s.cloudOnly += 1 } else { s.localCount += 1; s.localBytes += r.e.size }
             if let e = r.s.error { problems.append(Problem(path: r.path, reason: e, why: "why.other")) }
@@ -266,6 +289,7 @@ public final class Engine {
             if Engine.isPending(r) || l != nil {
                 let up = l?.upload ?? !r.s.downloading
                 s.pending.append(Pending(path: r.path, size: l.map { max($0.size, r.e.size) } ?? r.e.size, upload: up, since: r.since, fraction: l?.fraction ?? -1, speed: l?.speed ?? 0, active: l != nil || r.s.uploading || r.s.downloading))
+                s.pending[s.pending.count - 1].alive = lastUpload
             }
         }
         s.problems = problems.filter { !ignored.contains($0.key) }.sorted { $0.path < $1.path }

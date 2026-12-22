@@ -123,6 +123,29 @@ final class SyncCoreTests: XCTestCase {
         _ = e.step(); XCTAssertEqual(fix(e), [1, 1, 0]); XCTAssertEqual(names(root).filter { Names.broken($0) }.count, 1); e.stop()
     }
 
+    func testStaleOnlyWhenNothingMoves() {
+        put(root + "/a.txt"); put(root + "/b.txt"); let e = engine(); _ = e.step()
+        cloud[root + "/a.txt"] = ItemStatus(uploaded: false); put(root + "/a.txt", "edited, but the date is old")
+        var s = e.step(full: true); XCTAssertEqual(s.state, .syncing, "an edited file waits from now on, not since its old date"); XCTAssertEqual(s.transfer(upload: true).stale, 0)
+        cloud[root + "/a.txt"] = ItemStatus(unsure: true); s = e.step(); XCTAssertEqual(s.pending.count, 1, "no answer is no success")
+        cloud[root + "/a.txt"] = nil; s = e.step(); XCTAssertTrue(s.pending.isEmpty); XCTAssertEqual(s.activities[0].kind, .uploaded)
+        let old = Date(timeIntervalSinceNow: -4000)
+        XCTAssertTrue(Pending(path: "x", size: 1, upload: true, since: old).stale(Date())); XCTAssertFalse(Pending(path: "x", size: 5_000_000_000, upload: true, since: old).stale(Date()))
+        var p = Pending(path: "x", size: 1, upload: true, since: old); p.alive = Date(); XCTAssertFalse(p.stale(Date())); e.stop()
+    }
+
+    func testPackageChanges() {
+        mkdir(root + "/song.logicx", 0o755); mkdir(root + "/song.logicx/Media", 0o755); put(root + "/song.logicx/Media/1.wav"); let e = engine(); XCTAssertEqual(e.step().localCount, 1)
+        cloud[root + "/song.logicx"] = ItemStatus(uploaded: false); XCTAssertEqual(e.step(full: true).pending.count, 1); cloud[root + "/song.logicx"] = nil; _ = e.step()
+        cloud[root + "/song.logicx"] = ItemStatus(uploaded: false); e.q.sync { e.changed = [root + "/song.logicx/Media"] }; XCTAssertEqual(e.step().pending.count, 1, "a change deep inside is noticed"); e.stop()
+    }
+
+    func testSolvedNameProblemDisappears() {
+        let a = root + "/" + D("셋.txt"), b = root + "/셋.txt"; put(a); let e = engine(); _ = e.step(); XCTAssertEqual(fix(e), [1, 0, 0])
+        for _ in 0..<2 { rename(b, a); _ = e.step(full: true); _ = fix(e) }
+        XCTAssertEqual(e.step().problems.map(\.reason), ["name.returns"]); unlink(a); XCTAssertTrue(e.step(full: true).problems.isEmpty); e.stop()
+    }
+
     func testAutomaticRepair() {
         put(root + "/" + D("자동.txt")); let e = engine(); e.setAutoFix(true); e.start(); let end = Date().addingTimeInterval(12)
         while !has(root, "자동.txt") && Date() < end { Thread.sleep(forTimeInterval: 0.2) }

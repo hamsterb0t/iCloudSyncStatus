@@ -30,6 +30,7 @@ namespace ICloudSyncStatus
         System.Threading.Timer timer;
         int ticking;
         volatile bool scanning;
+        readonly HashSet<string> touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // changed while a scan was running
         bool scanned;
         DateTime lastScan = DateTime.MinValue, nextScan = DateTime.MinValue, rescanAt = DateTime.MaxValue;
         bool running;
@@ -50,12 +51,13 @@ namespace ICloudSyncStatus
         readonly Dictionary<string, DateTime> upSince = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         readonly List<KeyValuePair<DateTime, long>> downSamples = new List<KeyValuePair<DateTime, long>>();
         readonly List<KeyValuePair<DateTime, long>> upDone = new List<KeyValuePair<DateTime, long>>();
+        DateTime lastUpDone = DateTime.MinValue; // any upload
         DateTime lastUpPoll = DateTime.MinValue, upActiveSince = DateTime.MinValue;
 
         // ignored and dismissed problems
         readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> dismissed = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // warning hidden with ×
-        Dictionary<string, string> trashIndex;
+        Dictionary<string, List<string>> trashIndex; // name → files of that name in .Trash
         string fixStatus;
         public volatile bool UiVisible;
         public string FixStatus { get { return fixStatus; } set { lock (gate) { fixStatus = value; version++; } } }
@@ -196,7 +198,7 @@ namespace ICloudSyncStatus
                 if (doScan)
                 {
                     scanning = true;
-                    lock (gate) { version++; }
+                    lock (gate) { rescanAt = DateTime.MaxValue; touched.Clear(); version++; } // requests from now on stay valid
                     Thread th = new Thread(Scan);
                     th.IsBackground = true; th.Priority = ThreadPriority.BelowNormal;
                     th.Start();
@@ -204,6 +206,7 @@ namespace ICloudSyncStatus
                 try { PollDownloads(); } catch { }
                 try { PollNetwork(now); } catch { }
                 try { NameTick(now); } catch { }
+                if (now >= nextRecover && fixStatus == null) { nextRecover = now.AddMinutes(5); int back = RecoverStaging(); if (back > 0) RequestRescan(); }
                 if ((now - lastUpPoll).TotalSeconds >= 4) { lastUpPoll = now; try { PollUploads(); } catch { } }
                 if (activitiesDirty && (now - lastSave).TotalSeconds > 15) { lastSave = now; SaveActivities(); }
             }
@@ -229,6 +232,7 @@ namespace ICloudSyncStatus
         void HandleEvent(QueuedEvent ev)
         {
             string path = ev.Path;
+            if (scanning) lock (gate) { touched.Add(path); if (ev.OldPath != null) touched.Add(ev.OldPath); }
             bool renamed = ev.Type == WatcherChangeTypes.Renamed && ev.OldPath != null;
             FileRec oldRec = new FileRec(); bool hadOld = false;
             if (renamed)
@@ -262,7 +266,7 @@ namespace ICloudSyncStatus
                     beforeDelete.Remove(path);
                     files[path] = rec; statsDirty = true; version++;
                     if (Util.UploadPending(rec)) { if (!upSince.ContainsKey(path)) upSince[path] = DateTime.Now; }
-                    else if (had && Util.UploadPending(prev)) { upSince.Remove(path); upDone.Add(new KeyValuePair<DateTime, long>(DateTime.Now, rec.Size)); }
+                    else if (had && Util.UploadPending(prev)) { upSince.Remove(path); lastUpDone = DateTime.Now; upDone.Add(new KeyValuePair<DateTime, long>(DateTime.Now, rec.Size)); }
                     if (Util.CloudOnly(rec.Attr)) hot[path] = DateTime.Now; // may be downloading because it was opened
                     else if (had && Util.CloudOnly(prev.Attr)) Landed(path, rec.Size);
                 }
@@ -399,11 +403,22 @@ namespace ICloudSyncStatus
                     }
                 }
 
+                Dictionary<string, List<string>> trash = ReadTrash();
+                List<string> free = new List<string>(); // the name that was in the way is gone
+                lock (gate) free.AddRange(nameBlocked.Where(kv => kv.Value == "name.taken").Select(kv => kv.Key));
+                free.RemoveAll(k => Exists(new NameIssue { Path = k }.Fixed));
+
                 lock (gate)
                 {
                     // Folders that could not be read keep what was known, instead of looking deleted
                     if (unread.Count > 0)
                         foreach (KeyValuePair<string, FileRec> kv in files) if (!nf.ContainsKey(kv.Key) && unread.Any(u => Util.Under(kv.Key, u))) nf[kv.Key] = kv.Value;
+                    // What the watcher saw during the scan is newer than what the scan read
+                    if (touched.Count > 0)
+                    {
+                        foreach (string p in touched) { FileRec cur; if (files.TryGetValue(p, out cur)) nf[p] = cur; else nf.Remove(p); }
+                        touched.Clear(); DateTime soon = DateTime.Now.AddSeconds(15); if (soon < rescanAt) rescanAt = soon;
+                    }
                     if (scanned)
                     {
                         // changes the watcher missed
@@ -423,21 +438,21 @@ namespace ICloudSyncStatus
                     foreach (KeyValuePair<string, FileRec> kv in nf)
                     {
                         if (!Util.UploadPending(kv.Value) || upSince.ContainsKey(kv.Key)) continue;
-                        DateTime m = new DateTime(kv.Value.Mtime, DateTimeKind.Utc).ToLocalTime();
+                        DateTime m = new DateTime(kv.Value.Mtime, DateTimeKind.Utc).ToLocalTime(), c = m;
+                        if (first) { try { c = File.GetCreationTime(Native.Lp(kv.Key)); } catch { } if (c > m) m = c; } // an old photo that was copied in today
                         upSince[kv.Key] = first && m < DateTime.Now ? m : DateTime.Now;
                     }
                     files = nf;
                     nameIssues.Clear(); foreach (KeyValuePair<string, bool> kv in broken) nameIssues[kv.Key] = kv.Value;
-                    foreach (string k in nameBlocked.Keys.ToList()) if (!broken.ContainsKey(k)) nameBlocked.Remove(k);
+                    foreach (string k in nameBlocked.Keys.ToList()) if (!broken.ContainsKey(k) || free.Contains(k)) nameBlocked.Remove(k);
                     foreach (string k in nameFixedPaths.Where(kv => (DateTime.Now - kv.Value).TotalMinutes > 10).Select(kv => kv.Key).ToList()) nameFixedPaths.Remove(k);
                     foreach (string k in upSince.Keys.ToList()) { FileRec u; if (!nf.TryGetValue(k, out u) || !Util.UploadPending(u)) upSince.Remove(k); }
                     beforeDelete.Clear();
-                    nameIndex = null; trashIndex = null;
+                    nameIndex = null; trashIndex = trash;
                     scanErrors = errs;
                     scanned = true;
                     lastScan = DateTime.Now;
                     nextScan = lastScan.AddMinutes(5);
-                    rescanAt = DateTime.MaxValue;
                     statsDirty = true; version++;
                 }
                 FlushPendingAdds();
@@ -517,7 +532,7 @@ namespace ICloudSyncStatus
                         // complete
                         downTrack.Remove(p); hot.Remove(p);
                         FileRec old;
-                        if (files.TryGetValue(p, out old) && Util.CloudOnly(old.Attr)) { files[p] = cur; statsDirty = true; version++; }
+                        if (files.TryGetValue(p, out old) && Util.CloudOnly(old.Attr)) { files[p] = cur; if (scanning) touched.Add(p); statsDirty = true; version++; }
                     }
                 }
             }
@@ -543,8 +558,8 @@ namespace ICloudSyncStatus
                 if (Util.UploadPending(cur)) continue;
                 lock (gate)
                 {
-                    files[p] = cur; statsDirty = true; version++;
-                    upSince.Remove(p);
+                    files[p] = cur; if (scanning) touched.Add(p); statsDirty = true; version++;
+                    upSince.Remove(p); lastUpDone = DateTime.Now;
                     upDone.Add(new KeyValuePair<DateTime, long>(DateTime.Now, cur.Size));
                 }
                 finished.Add(p);
@@ -628,11 +643,20 @@ namespace ICloudSyncStatus
             lock (gate)
             {
                 HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, List<string>> want = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase); // name → original paths
                 foreach (Activity a in activities)
                 {
                     if (a.Kind != Kind.RemovedNotOnServer || (DateTime.Now - a.Time).TotalDays > 30 || File.Exists(Native.Lp(a.Path))) continue;
-                    string t = FindInTrash(Util.SafeName(a.Path));
-                    if (t != null && seen.Add(t)) r.Add(new KeyValuePair<string, string>(t, a.Path));
+                    List<string> w; string n = Util.SafeName(a.Path);
+                    if (!want.TryGetValue(n, out w)) want[n] = w = new List<string>();
+                    if (seen.Add(a.Path)) w.Add(a.Path);
+                }
+                foreach (KeyValuePair<string, List<string>> kv in want)
+                {
+                    List<string> have; if (trashIndex == null || !trashIndex.TryGetValue(kv.Key, out have)) continue;
+                    // Only the name is known. If several files share it, nobody can tell which belongs where: they go to "Recovered files"
+                    if (have.Count == 1 && kv.Value.Count == 1) r.Add(new KeyValuePair<string, string>(have[0], kv.Value[0]));
+                    else foreach (string t in have) r.Add(new KeyValuePair<string, string>(t, null));
                 }
             }
             return r;
@@ -640,23 +664,27 @@ namespace ICloudSyncStatus
 
         string FindInTrash(string name)
         {
-            if (trashIndex == null)
+            List<string> l;
+            return trashIndex != null && trashIndex.TryGetValue(name, out l) ? l[0] : null;
+        }
+        // Part of the scan, because the trash can be large
+        Dictionary<string, List<string>> ReadTrash()
+        {
+            Dictionary<string, List<string>> ix = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            try
             {
-                trashIndex = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                try
-                {
-                    string t = Path.Combine(Root, ".Trash");
-                    if (Directory.Exists(t))
-                        foreach (string f in FilesUnder(t))
-                        {
-                            FileRec r; bool d;
-                            if (Cf.Stat(f, out r, out d) && !Util.CloudOnly(r.Attr) && !trashIndex.ContainsKey(Util.SafeName(f))) trashIndex[Util.SafeName(f)] = f;
-                        }
-                }
-                catch { }
+                string t = Path.Combine(Root, ".Trash");
+                if (Directory.Exists(t))
+                    foreach (string f in FilesUnder(t))
+                    {
+                        FileRec r; bool d; List<string> l; string n = Util.SafeName(f);
+                        if (!Cf.Stat(f, out r, out d) || Util.CloudOnly(r.Attr)) continue;
+                        if (!ix.TryGetValue(n, out l)) ix[n] = l = new List<string>();
+                        l.Add(f);
+                    }
             }
-            string p;
-            return trashIndex.TryGetValue(name, out p) ? p : null;
+            catch { }
+            return ix;
         }
         bool IsIgnored(SyncError e)
         {
@@ -979,17 +1007,17 @@ namespace ICloudSyncStatus
                 foreach (PendingItem p0 in pending)
                 {
                     if (p0.Upload && ignored.Contains(UploadKey(p0.Path))) continue;
-                    PendingItem p = new PendingItem { Path = p0.Path, Size = p0.Size, Upload = p0.Upload, Since = p0.Since };
+                    PendingItem p = new PendingItem { Path = p0.Path, Size = p0.Size, Upload = p0.Upload, Since = p0.Since, Alive = lastUpDone };
                     Track t;
                     if (!p.Upload && downTrack.TryGetValue(p.Path, out t)) { p.Done = Math.Min(t.Last, p.Size); p.Speed = t.Speed; }
                     pl.Add(p);
                 }
+                HashSet<string> listed = new HashSet<string>(pl.Select(p => p.Path), StringComparer.OrdinalIgnoreCase);
                 foreach (KeyValuePair<string, Track> kv in downTrack)
                 {
                     // being downloaded because it was opened
-                    if (pl.Any(p => string.Equals(p.Path, kv.Key, StringComparison.OrdinalIgnoreCase))) continue;
                     FileRec r;
-                    if (!files.TryGetValue(kv.Key, out r) || kv.Value.Speed <= 0) continue;
+                    if (kv.Value.Speed <= 0 || listed.Contains(kv.Key) || !files.TryGetValue(kv.Key, out r)) continue;
                     pl.Add(new PendingItem { Path = kv.Key, Size = r.Size, Done = Math.Min(kv.Value.Last, r.Size), Speed = kv.Value.Speed });
                 }
                 s.Pending = pl.OrderByDescending(p => p.Speed > 0).ThenBy(p => p.Upload).ToList();

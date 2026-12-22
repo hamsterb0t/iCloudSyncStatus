@@ -46,6 +46,8 @@ namespace ICloudSyncStatus
         }
 
         // Paths of 240+ characters need the \\?\ form, whatever the LongPathsEnabled policy says
+        // For calls that take two paths: .NET compares their roots, so both must have the same form
+        public static string Full(string p) { return p.StartsWith(@"\\") ? p : @"\\?\" + p; }
         public static string Lp(string p)
         {
             if (p == null || p.Length < 240 || p.StartsWith(@"\\")) return p;

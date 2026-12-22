@@ -287,13 +287,13 @@ struct ProblemRow: View {
     @ObservedObject var model: Model
     var p: Problem
     var body: some View {
-        FileRow(path: p.path, title: FS.name(p.path), sub: p.reason + " · " + model.folder(p.path), badge: "exclamationmark", color: .red, subColor: .red) { EmptyView() }
+        FileRow(path: p.path, title: FS.name(p.path), sub: p.text + " · " + model.folder(p.path), badge: "exclamationmark", color: .red, subColor: .red) { EmptyView() }
             .contextMenu {
                 Button(L.t("menu.why")) { model.why(p) }
                 Button(L.t("menu.ignore")) { model.engine?.ignore([p.key]) }
                 Divider()
                 FileMenu(model: model, path: p.path)
-                Button(L.t("menu.copyError")) { model.copy(p.path + "\n" + p.reason) }
+                Button(L.t("menu.copyError")) { model.copy(p.path + "\n" + p.text) }
             }
     }
 }

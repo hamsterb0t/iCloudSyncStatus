@@ -11,7 +11,8 @@ public struct Activity: Equatable {
 }
 
 public struct Problem: Equatable {
-    public var path: String, reason: String, why: String // why: key of the explanation
+    public var path: String, reason: String, why: String // why: key of the explanation. reason: text from macOS, or a key for name problems
+    public var text: String { why == "why.name" ? L.t(reason) : reason }
     public init(path: String, reason: String, why: String) { self.path = path; self.reason = reason; self.why = why }
     public var key: String { path + "|" + reason }
 }
@@ -19,11 +20,13 @@ public struct Problem: Equatable {
 public struct Pending: Equatable {
     public var path: String, size: Int64, upload: Bool, since: Date
     public var fraction = -1.0, speed = 0.0, active = false // fraction < 0: unknown
+    public var alive = Date.distantPast // last time any upload moved on
     public init(path: String, size: Int64, upload: Bool, since: Date, fraction: Double = -1, speed: Double = 0, active: Bool = false) {
         self.path = path; self.size = size; self.upload = upload; self.since = since; self.fraction = fraction; self.speed = speed; self.active = active
     }
     public var remaining: Int64 { fraction < 0 ? size : Int64(Double(size) * (1 - min(1, fraction))) }
-    public func stale(_ now: Date) -> Bool { upload && !active && now.timeIntervalSince(since) > 1800 }
+    /// Waiting for too long: half an hour, plus the time that a file of this size needs on a slow line (0.5 MB/s)
+    public func stale(_ now: Date) -> Bool { upload && !active && now.timeIntervalSince(max(since, alive)) > 1800 + Double(size) / 500_000 }
 }
 
 public struct Transfer: Equatable {
@@ -106,11 +109,12 @@ public struct Snapshot {
 /// What iCloud says about one item
 public struct ItemStatus: Equatable {
     public var inCloudOnly = false, uploaded = true, uploading = false, downloading = false, ignored = false
+    public var unsure = false // iCloud gave no answer: ask again, and never take it for "done"
     public var error: String?
-    public init(inCloudOnly: Bool = false, uploaded: Bool = true, uploading: Bool = false, downloading: Bool = false, ignored: Bool = false, error: String? = nil) {
-        self.inCloudOnly = inCloudOnly; self.uploaded = uploaded; self.uploading = uploading; self.downloading = downloading; self.ignored = ignored; self.error = error
+    public init(inCloudOnly: Bool = false, uploaded: Bool = true, uploading: Bool = false, downloading: Bool = false, ignored: Bool = false, unsure: Bool = false, error: String? = nil) {
+        self.inCloudOnly = inCloudOnly; self.uploaded = uploaded; self.uploading = uploading; self.downloading = downloading; self.ignored = ignored; self.unsure = unsure; self.error = error
     }
-    public var settled: Bool { uploaded && !uploading && !downloading && error == nil }
+    public var settled: Bool { uploaded && !uploading && !downloading && !unsure && error == nil }
 }
 
 public enum Cloud {
@@ -119,10 +123,11 @@ public enum Cloud {
     public static func url(_ path: String) -> URL { path.withCString { URL(fileURLWithFileSystemRepresentation: $0, isDirectory: false, relativeTo: nil) } }
 
     public static func status(_ path: String, _ e: Entry) -> ItemStatus {
-        guard let v = try? url(path).resourceValues(forKeys: keys) else { return ItemStatus(inCloudOnly: e.dataless) }
+        guard let v = try? url(path).resourceValues(forKeys: keys) else { return ItemStatus(inCloudOnly: e.dataless, unsure: true) }
         var s = ItemStatus()
         s.inCloudOnly = e.dataless || v.ubiquitousItemDownloadingStatus == .notDownloaded
         s.uploaded = v.ubiquitousItemIsUploaded ?? true
+        s.unsure = v.ubiquitousItemIsUploaded == nil && !e.isDir && !s.inCloudOnly
         s.uploading = v.ubiquitousItemIsUploading ?? false
         s.downloading = v.ubiquitousItemIsDownloading ?? false
         s.ignored = v.ubiquitousItemIsExcludedFromSync ?? false

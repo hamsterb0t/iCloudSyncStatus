@@ -257,16 +257,29 @@ namespace ICloudSyncStatus
             List<Fix> l;
             lock (gate)
             {
-                if (namesBusy || nameHistory.Count == 0) return 0;
+                if (namesBusy || fixStatus != null || nameHistory.Count == 0) return 0;
+                namesBusy = true;
                 DateTime r = nameHistory[nameHistory.Count - 1].Run;
                 l = nameHistory.Where(f => f.Run == r).Reverse().ToList();
-                foreach (Fix f in l) nameHistory.Remove(f);
             }
             autoFix = false;
             int n = 0;
-            foreach (Fix f in l) if (Native.RenameExclusive(f.To, f.From) == 0) n++;
-            SaveNameHistory();
-            RequestRescan();
+            try
+            {
+                List<Fix> kept = new List<Fix>(); // stay in the history, so that they can be tried again
+                foreach (Fix f in l)
+                {
+                    FileRec r; bool d;
+                    if (stopping || fixStatus != null) break;
+                    bool there = Cf.Stat(f.To, out r, out d);
+                    if (there ? Util.NotInSync(r) || Native.RenameExclusive(f.To, f.From) != 0 : kept.Any(k => Util.Under(f.To, k.From))) { kept.Add(f); continue; }
+                    lock (gate) nameHistory.Remove(f);
+                    if (!there) continue; // deleted or moved meanwhile
+                    n++;
+                    if (!Confirm(f.From)) break; // iCloud is behind: the rest can follow later
+                }
+            }
+            finally { namesBusy = false; SaveNameHistory(); lock (gate) version++; RequestRescan(); }
             return n;
         }
     }

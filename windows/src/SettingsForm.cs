@@ -75,7 +75,13 @@ namespace ICloudSyncStatus
             undo = Btn(L.T("names.undo.btn"), delegate
             {
                 if (!Dialog.Ask(L.T("names.undo"), L.N("names.undo.ask", engine.UndoableNames), L.T("names.undo.btn"))) return;
-                int n = engine.UndoNames(); st.Set("fixNames", "0"); Build(); Dialog.Info(L.T("names.undo"), L.N("names.undone", n));
+                st.Set("fixNames", "0"); engine.AutoFixNames = false; Build();
+                Thread w = new Thread(delegate () // one at a time, like the repair
+                {
+                    int n = engine.UndoNames();
+                    try { flyout.BeginInvoke((MethodInvoker)delegate { Dialog.Info(L.T("names.undo"), L.N("names.undone", n)); }); } catch (InvalidOperationException) { }
+                });
+                w.IsBackground = true; w.Start();
             });
             y = Row(L.T("names.undo"), null, undo, y);
 
@@ -126,7 +132,7 @@ namespace ICloudSyncStatus
             int n = engine.GetSnapshot().NameIssues.Count;
             string t = engine.NamesBusy ? L.T("fixing") : n == 0 ? L.T("names.none") : L.N("names.banner", n);
             if (found.Text != t) found.Text = t;
-            fixNow.Enabled = n > 0 && !engine.NamesBusy; undo.Enabled = engine.UndoableNames > 0 && !engine.NamesBusy;
+            fixNow.Enabled = n > 0 && !engine.NamesBusy; undo.Enabled = engine.UndoableNames > 0 && !engine.NamesBusy && !flyout.Busy;
         }
 
         void OtherFolder()
