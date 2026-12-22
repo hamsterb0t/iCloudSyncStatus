@@ -33,11 +33,11 @@ The app is not signed with a paid certificate, so the first start needs one extr
 
 **Shows the real state.** Up to date, syncing, stalled or failing, as an icon you can read at a glance. A file that has waited too long (30 minutes, more for large files) is reported, not hidden.
 
-**Shows progress and speed.** Downloads have a percentage, speed and time left for each file. [What is possible for uploads](#speed-what-can-be-measured) depends on the system.
+**Shows progress and speed.** How much is left, how fast it goes and how long it will take. [How exact this is](#speed-what-can-be-measured) depends on what iCloud reveals on each system.
 
 **Finds and repairs problems.** On Windows it reads iCloud's own logs and explains each error: a folder deleted on the server, a path that is too long, a file iCloud removed. *Fix all* shows its plan first and makes a backup before it touches anything.
 
-**Repairs split file names.** Names written on a Mac can arrive on Windows as `ㅎㅏㄴㄱㅡㄹ` instead of `한글`. The app joins them again, [without risking your sync](#split-file-names).
+**Repairs split file names.** Names written on a Mac can reach Windows as `ㅎㅏㄴㄱㅡㄹ` instead of `한글`, for example in a message, a ZIP file or on a USB drive. iCloud for Windows cannot upload such files. The app joins the names again, [without risking your sync](#split-file-names).
 
 **Fits in.** Light and dark mode, search, notifications, keyboard and high-DPI support, and ten languages: English, 한국어, 日本語, 简体中文, 繁體中文, Español, Français, Deutsch, Português (Brasil) and Italiano.
 
@@ -59,8 +59,9 @@ The app is not signed with a paid certificate, so the first start needs one extr
 
 | | Windows | Mac |
 |---|---|---|
-| Download, per file | Exact percentage and speed | Percentage and speed, when macOS publishes them |
-| Upload, per file | Not available. iCloud for Windows does not report it, so the app shows the **average** of finished uploads | Percentage and speed, when macOS publishes them |
+| Download, per file | Percentage while iCloud writes the file. It often hands over a file in one piece, and then there is nothing in between | Only the start and the end, as far as macOS 27 reports it |
+| Download, total | Speed of the data that has arrived | Network speed |
+| Upload, per file | Not available. iCloud for Windows does not report it, so the app shows the **average** of finished uploads | Percentage and speed |
 | Network speed | Whole PC | Whole Mac |
 
 The app labels averages and whole-computer figures as such. It never shows a guess as a measured value.

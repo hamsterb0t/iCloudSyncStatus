@@ -64,6 +64,12 @@ namespace ICloudSyncStatus
             worker.Start();
         }
         public static void Unregister(string root) { if (worker != null) worker.Abort(); CfDisconnectSyncRoot(key); CfUnregisterSyncRoot(root); }
+        // Content only in the cloud, with an identity like the one iCloud uses
+        public static void CloudOnly(string p, string id)
+        {
+            byte[] b = Encoding.ASCII.GetBytes("O\n$" + id + "\x12\x13com.apple.CloudDocs");
+            using (SafeFileHandle h = Open(p)) Ok(CfConvertToPlaceholder(h, b, (uint)b.Length, 3, IntPtr.Zero, IntPtr.Zero), "cloud only " + p);
+        }
         public static void Uploaded(string p)
         {
             using (SafeFileHandle h = Open(p)) { int hr = CfConvertToPlaceholder(h, Encoding.UTF8.GetBytes(p), 8, 1, IntPtr.Zero, IntPtr.Zero); if (hr != 0) Ok(CfSetInSyncState(h, 1, 0, IntPtr.Zero), "in sync " + p); }
@@ -90,7 +96,7 @@ namespace ICloudSyncStatus
             Cf.Expose(); L.Use("en"); tmp = Path.Combine(Path.GetTempPath(), "iCloudSyncStatus-tests-" + Process.GetCurrentProcess().Id); Directory.CreateDirectory(tmp);
             foreach (KeyValuePair<string, Action> t in new Dictionary<string, Action> {
                 { "compose", Compose }, { "locales", Locales }, { "util", Utils }, { "rename", Rename }, { "log", Log }, { "folder", OtherFolder },
-                { "watch", Watch }, { "names", NamesInCloud }, { "reupload", Reupload }, { "recover", Recover }, { "trash", Trash }, { "race", Race }, { "ui", Ui } })
+                { "watch", Watch }, { "names", NamesInCloud }, { "reupload", Reupload }, { "recover", Recover }, { "trash", Trash }, { "race", Race }, { "download", Download }, { "ui", Ui } })
             {
                 if (a.Length > 0 && !a.Contains(t.Key)) continue;
                 Stopwatch w = Stopwatch.StartNew(); int f0 = failed;
@@ -202,6 +208,20 @@ namespace ICloudSyncStatus
             Is(Until(() => has(Kind.AddedLocal, "new.txt"), 8), "added"); Is(Until(() => has(Kind.Renamed, "renamed.txt"), 4), "renamed"); Is(Until(() => has(Kind.Modified, "doc.docx"), 4), "saving is an edit"); Is(Until(() => has(Kind.AddedLocal, "inner.txt"), 9), "folder moved in");
             File.Delete(r + "\\new.txt"); Is(Until(() => has(Kind.Deleted, "new.txt"), 6), "deleted");
             Is(!e.GetSnapshot().Activities.Any(x => x.Path.Contains("\\.git\\") || x.Path.EndsWith(".tmp")), "no noise"); int count = e.GetSnapshot().LocalCount; Eq(Scan(e).LocalCount, count, "events and scan agree"); e.Stop();
+        }
+
+        static void Download()
+        {
+            string r = Dir("down"), st = Dir("down-staging"), id = "D4F489DB-3CE8-48D0-8F44-9C16F5A7830E", f = Put(r + "\\big.bin", new string('x', 4000000)); Cloud.Register(r);
+            try
+            {
+                Cloud.CloudOnly(f, id); Eq(Cf.ItemId(f), id, "item id"); Shell.SetPinned(f, true); Thread.Sleep(500);
+                Engine e = Eng(r, "data-down"); e.StagingDir = st; e.Start(); Snapshot s = Scan(e); Eq(s.Down.Count, 1, "waiting for its download");
+                using (FileStream w = new FileStream(st + "\\" + id + ".bin", FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete))
+                    for (int i = 0; i < 6; i++) { w.Write(new byte[500000], 0, 500000); w.Flush(); Thread.Sleep(1000); s = e.GetSnapshot(); }
+                PendingItem p = s.Pending[0]; Is(p.Done >= 2000000 && p.Done <= 3000000, "bytes so far: " + p.Done); Is(p.Speed > 200000 && p.Speed < 900000, "speed: " + p.Speed); Is(s.Down.Speed > 200000, "total speed"); e.Stop();
+            }
+            finally { Cloud.Unregister(r); }
         }
 
         static void NamesInCloud()

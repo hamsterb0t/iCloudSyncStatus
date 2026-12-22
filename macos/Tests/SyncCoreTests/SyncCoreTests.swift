@@ -134,6 +134,16 @@ final class SyncCoreTests: XCTestCase {
         var p = Pending(path: "x", size: 1, upload: true, since: old); p.alive = Date(); XCTAssertFalse(p.stale(Date())); e.stop()
     }
 
+    func testProgressDoesNotJumpBack() {
+        put(root + "/a.bin", String(repeating: "x", count: 1000)); let e = engine(); _ = e.step(); let p = root + "/a.bin"
+        cloud[p] = ItemStatus(uploaded: false, uploading: true); put(p, String(repeating: "y", count: 1001)); _ = e.step(full: true)
+        e.q.sync { e.setLive([p: Transfers.Live(fraction: 0.95, speed: 100, upload: true, size: 1001)]) }
+        XCTAssertLessThan(e.step().transfer(upload: true).remaining, 60); e.q.sync { e.setLive([:]) }
+        XCTAssertLessThan(e.step().transfer(upload: true).remaining, 60, "still waiting for the confirmation")
+        cloud[p] = nil; XCTAssertTrue(e.step().pending.isEmpty)
+        e.q.sync { e.setLive([p: Transfers.Live(fraction: 0, speed: 0, upload: false, size: 1001)]) }; XCTAssertTrue(e.step().pending.isEmpty, "a finished download is not listed"); e.stop()
+    }
+
     func testPackageChanges() {
         mkdir(root + "/song.logicx", 0o755); mkdir(root + "/song.logicx/Media", 0o755); put(root + "/song.logicx/Media/1.wav"); let e = engine(); XCTAssertEqual(e.step().localCount, 1)
         cloud[root + "/song.logicx"] = ItemStatus(uploaded: false); XCTAssertEqual(e.step(full: true).pending.count, 1); cloud[root + "/song.logicx"] = nil; _ = e.step()

@@ -3,7 +3,7 @@ import Foundation
 
 public final class Transfers { // main thread only
     public struct Live: Equatable { public var fraction: Double, speed: Double, upload: Bool, size: Int64 }
-    final class Item { let progress: Progress, folder: String; var samples: [(Date, Double)] = []; init(_ p: Progress, _ f: String) { progress = p; folder = f } }
+    final class Item { let progress: Progress, folder: String; var samples: [(Date, Double)] = [], speed = 0.0; init(_ p: Progress, _ f: String) { progress = p; folder = f } }
     var subs: [String: Any] = [:], items: [UUID: Item] = [:]
     public init() {}
 
@@ -40,6 +40,7 @@ public final class Transfers { // main thread only
             i.samples.append((now, done)); i.samples.removeAll { now.timeIntervalSince($0.0) > 6 }
             var speed = 0.0
             if let a = i.samples.first, now.timeIntervalSince(a.0) > 0.5 { speed = max(0, done - a.1) / now.timeIntervalSince(a.0) }
+            i.speed = i.speed > 0 ? i.speed * 0.6 + speed * 0.4 : speed; speed = i.speed // steady numbers while several files take turns
             out[path] = Live(fraction: p.isIndeterminate ? -1 : p.fractionCompleted, speed: speed, upload: kind == .uploading, size: size)
         }
         return out

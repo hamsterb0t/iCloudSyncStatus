@@ -18,7 +18,7 @@ public final class Engine {
     let q = DispatchQueue(label: "sync", qos: .utility)
     var timer: DispatchSourceTimer?, stream: FSEventStreamRef?, streamRoots: [String] = []
     public let transfers = Transfers()
-    var live: [String: Transfers.Live] = [:]
+    var live: [String: Transfers.Live] = [:], held: [String: (live: Transfers.Live, at: Date)] = [:] // held: progress ended, but iCloud has not confirmed the file yet
     var files: [String: Rec] = [:], dirs: [String: Dir] = [:]
     var activities: [Activity] = [], ignored: Set<String> = [], changed: Set<String> = []
     var wantFull = true, scanned = false, scanning = false, access = true, exists = true, visible = false, lastScan: Date?, sweepKeys: [String] = [], sweepAt = 0
@@ -90,8 +90,16 @@ public final class Engine {
             guard let self = self else { return }
             self.transfers.watch(folders)
             let l = self.transfers.read()
-            self.q.async { self.live = l }
+            self.q.async { self.setLive(l) }
         }
+    }
+
+    func setLive(_ l: [String: Transfers.Live], _ now: Date = Date()) {
+        for (k, v) in live where l[k] == nil { held[k] = (v, now) }
+        held = held.filter { l[$0.key] == nil && now.timeIntervalSince($0.value.at) < 120 }
+        let news = Set(l.keys) != Set(live.keys)
+        live = l
+        if news && !stopped { publish() } // a start or an end shows at once
     }
 
     func publish() { let s = snapshot(); if let f = onChange { DispatchQueue.main.async { f(s) } } }
@@ -287,7 +295,11 @@ public final class Engine {
         for r in files.values {
             if r.s.inCloudOnly { s.cloudOnly += 1 } else { s.localCount += 1; s.localBytes += r.e.size }
             if let e = r.s.error { problems.append(Problem(path: r.path, reason: e, why: "why.other")) }
-            let l = live[r.path]
+            var l = live[r.path]
+            if l?.upload == false && r.s.settled && !r.s.inCloudOnly { l = nil } // already here
+            if l == nil, Engine.isPending(r), let h = held[r.path], h.live.upload == !r.s.downloading { // the last bytes are on their way: do not start again at zero
+                l = h.live; if now.timeIntervalSince(h.at) > 3 { l!.speed = 0 }
+            }
             if Engine.isPending(r) || l != nil {
                 let up = l?.upload ?? !r.s.downloading
                 s.pending.append(Pending(path: r.path, size: l.map { max($0.size, r.e.size) } ?? r.e.size, upload: up, since: r.since, fraction: l?.fraction ?? -1, speed: l?.speed ?? 0, active: l != nil || r.s.uploading || r.s.downloading))

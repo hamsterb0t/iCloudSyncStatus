@@ -287,7 +287,8 @@ namespace ICloudSyncStatus
                     bool pc = Util.CloudOnly(prev.Attr), nc = Util.CloudOnly(rec.Attr);
                     if (pc && !nc) AddActivity(Kind.Downloaded, path, null, DateTime.Now);
                     else if (!pc && nc) AddActivity(Kind.FreedUp, path, null, DateTime.Now);
-                    else if (!nc && rec.Mtime != prev.Mtime && rec.Size > 0) AddActivity(Kind.Modified, path, null, DateTime.Now);
+                    // (after an upload iCloud adjusts the file time a little: that is no edit)
+                    else if (!nc && rec.Size > 0 && rec.Mtime != prev.Mtime && (Util.UploadPending(rec) || rec.Size != prev.Size || Math.Abs(rec.Mtime - prev.Mtime) > 2 * TimeSpan.TicksPerSecond)) AddActivity(Kind.Modified, path, null, DateTime.Now);
                 }
                 else
                 {
@@ -487,10 +488,39 @@ namespace ICloudSyncStatus
 
         // ── downloads: compare the bytes on disk every second
         int pollFrom;
+
+        // iCloud collects a download in its own folder, as <item id>.bin, and fills the file in one go at the end
+        public string StagingDir;
+        readonly Dictionary<string, string> itemIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // path → item id
+        Dictionary<string, long> ReadStaging()
+        {
+            Dictionary<string, long> r = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (StagingDir == null) { string l = FindLogDir(); StagingDir = l == null ? "" : Path.Combine(Util.SafeParent(l), "Apple Inc\\iCloudDriveAppData\\Staging"); }
+                if (StagingDir.Length == 0 || !Directory.Exists(StagingDir)) return r;
+                foreach (string f in Directory.GetFiles(StagingDir))
+                {
+                    string n = Util.SafeName(f); if (n.Length < 36) continue;
+                    try { r[n.Substring(0, 36)] = new FileInfo(f).Length; } catch { } // asked per file: the folder listing lags behind
+                }
+            }
+            catch { }
+            return r;
+        }
+        string ItemIdOf(string path)
+        {
+            string id; lock (gate) if (itemIds.TryGetValue(path, out id)) return id;
+            id = Cf.ItemId(path); if (id != null) lock (gate) { if (itemIds.Count > 20000) itemIds.Clear(); itemIds[path] = id; }
+            return id;
+        }
+
         void PollDownloads()
         {
             DateTime now = DateTime.Now;
             List<string> cand = new List<string>();
+            bool any; lock (gate) { RecomputeStats(); any = hot.Count > 0 || pending.Any(p => !p.Upload); }
+            Dictionary<string, long> staged = any ? ReadStaging() : new Dictionary<string, long>();
             lock (gate)
             {
                 RecomputeStats();
@@ -498,6 +528,7 @@ namespace ICloudSyncStatus
                 HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (KeyValuePair<string, Track> kv in downTrack) if (kv.Value.Speed > 0 && seen.Add(kv.Key)) cand.Add(kv.Key);
                 List<PendingItem> dl = pending.Where(p => !p.Upload).ToList();
+                if (staged.Count > 0) foreach (KeyValuePair<string, string> kv in itemIds) if (staged.ContainsKey(kv.Value) && files.ContainsKey(kv.Key) && seen.Add(kv.Key)) cand.Add(kv.Key);
                 for (int i = 0; i < Math.Min(dl.Count, 150); i++) { string q = dl[(pollFrom + i) % dl.Count].Path; if (seen.Add(q)) cand.Add(q); }
                 pollFrom = dl.Count <= 150 ? 0 : (pollFrom + 150) % dl.Count;
                 foreach (string k in hot.Where(kv => (now - kv.Value).TotalMinutes > 3).Select(kv => kv.Key).ToList()) hot.Remove(k);
@@ -510,7 +541,8 @@ namespace ICloudSyncStatus
             {
                 FileRec cur; bool isDir;
                 if (!Cf.Stat(p, out cur, out isDir) || isDir) { lock (gate) { downTrack.Remove(p); hot.Remove(p); } continue; }
-                long od = Util.CloudOnly(cur.Attr) ? Cf.OnDisk(p) : cur.Size;
+                bool cloud = Util.CloudOnly(cur.Attr); long od = cloud ? Cf.OnDisk(p) : cur.Size, part;
+                if (cloud && staged.Count > 0) { string id = ItemIdOf(p); if (id != null && staged.TryGetValue(id, out part)) od = Math.Max(od, Math.Min(part, cur.Size)); }
                 lock (gate)
                 {
                     Track t;
@@ -521,11 +553,13 @@ namespace ICloudSyncStatus
                         long delta = od - t.Last;
                         double secs = Math.Max(0.5, (now - t.LastChange).TotalSeconds);
                         double inst = delta / secs;
-                        t.Speed = t.Speed <= 0 ? inst : t.Speed * 0.6 + inst * 0.4;
+                        // A file that iCloud hands over in one piece has no speed of its own; it only counts for the total
+                        t.Speed = cloud && t.Last <= 0 && od >= cur.Size ? 0 : t.Speed <= 0 ? inst : t.Speed * 0.6 + inst * 0.4;
                         t.Last = od; t.LastChange = now;
                         downSamples.Add(new KeyValuePair<DateTime, long>(now, delta));
                         version++;
                     }
+                    else if (od < t.Last && cloud && (now - t.LastChange).TotalSeconds < 15) { } // complete, and being moved into place
                     else if (od < t.Last) { t.Last = od; t.LastChange = now; t.Speed = 0; } // freed up or replaced meanwhile
                     else if ((now - t.LastChange).TotalSeconds > 8 && t.Speed > 0) { t.Speed = 0; version++; }
 
@@ -1035,7 +1069,8 @@ namespace ICloudSyncStatus
                 {
                     long usum = upDone.Sum(x => x.Value);
                     double span = Math.Min(180, (now - upActiveSince).TotalSeconds);
-                    if (usum > 0 && span > 5) s.Up.Speed = usum / span;
+                    // One tiny file says nothing about the large ones that are still waiting
+                    if (usum > 0 && span > 5 && usum * 50 >= s.Up.Remaining) s.Up.Speed = usum / span;
                 }
                 s.ErrorsHidden = s.Errors.Count > 0 && s.Errors.All(e => dismissed.Contains(e.Key));
                 List<PendingItem> stale = s.Pending.Where(p => p.Stale(now)).ToList();

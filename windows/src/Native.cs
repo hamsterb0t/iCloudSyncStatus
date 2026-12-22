@@ -154,6 +154,31 @@ namespace ICloudSyncStatus
             return true;
         }
 
+        [DllImport("cldapi.dll")] static extern int CfDehydratePlaceholder(SafeFileHandle h, long start, long length, int flags, IntPtr ov);
+        // Removes the content from this PC. Windows refuses when the file is not in sync, pinned or in use, so nothing can get lost
+        public static bool FreeUp(string path)
+        {
+            try { using (SafeFileHandle h = CreateFileW(Native.Lp(path), 0x40000000, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero)) return !h.IsInvalid && CfDehydratePlaceholder(h, 0, -1, 0, IntPtr.Zero) == 0; }
+            catch { return false; }
+        }
+
+        // The id iCloud gave to a file, null if there is none. It is part of the identity that iCloud stores in the placeholder
+        public static string ItemId(string path)
+        {
+            if (!available) return null;
+            try
+            {
+                using (SafeFileHandle h = CreateFileW(Native.Lp(path), 0x80, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero))
+                {
+                    byte[] b = new byte[1024]; int n;
+                    if (h.IsInvalid || CfGetPlaceholderInfo(h, 1 /* STANDARD */, b, b.Length, out n) != 0) return null;
+                    System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(Encoding.ASCII.GetString(b, 60, Math.Max(0, Math.Min(n, b.Length) - 60)), "[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}");
+                    return m.Success ? m.Value : null;
+                }
+            }
+            catch { return null; }
+        }
+
         // Bytes that are really on this PC (download progress), -1 if unknown
         public static long OnDisk(string path)
         {

@@ -8,6 +8,7 @@ using System.Drawing.Text;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -350,13 +351,13 @@ namespace ICloudSyncStatus
             }
             catch { }
         }
-        // The attribute change alone makes iCloud download or free up the file
+        // The attribute asks iCloud to download or free up the file. It often leaves the second one undone, so that is done here
         public static void SetPinned(string p, bool keep)
         {
             try
             {
                 ProcessStartInfo i = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "attrib.exe"), (keep ? "+P -U" : "-P +U") + " \"" + p + "\"") { CreateNoWindow = true, UseShellExecute = false };
-                using (Process x = Process.Start(i)) { }
+                ThreadPool.QueueUserWorkItem(delegate { try { using (Process x = Process.Start(i)) x.WaitForExit(5000); if (!keep) Cf.FreeUp(p); } catch { } });
             }
             catch { }
         }

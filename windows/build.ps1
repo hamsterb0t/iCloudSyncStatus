@@ -24,7 +24,7 @@ if ($Test) {
   & $csc @common /target:exe /main:ICloudSyncStatus.Tests "/out:$dist\Tests.exe" $src "$here\tests\Tests.cs"
   if ($LASTEXITCODE -ne 0) { throw 'test build failed' }
   # The groups use separate folders, so they can run side by side
-  $jobs = @('compose locales util rename log folder ui', 'watch', 'names', 'reupload recover trash', 'race') | ForEach-Object {
+  $jobs = @('compose locales util rename log folder ui', 'watch', 'names', 'reupload recover trash', 'race download') | ForEach-Object {
     $out = [IO.Path]::GetTempFileName()
     $p = Start-Process "$dist\Tests.exe" $_ -NoNewWindow -PassThru -RedirectStandardOutput $out
     $null = $p.Handle # keeps the exit code available
