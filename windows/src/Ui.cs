@@ -267,7 +267,7 @@ namespace ICloudSyncStatus
         // check: optional checkbox {label}; its state comes back in on[0]
         public static bool Show(string title, string text, string yes, string no, string check, bool[] on)
         {
-            using (Form f = Build(title, text, yes, no, check, on, null)) return f.ShowDialog() == DialogResult.OK;
+            using (Form f = Build(title, Names.Compose(text), yes, no, check, on, null)) return f.ShowDialog() == DialogResult.OK;
         }
         public static string Input(string title, string text, string initial)
         {

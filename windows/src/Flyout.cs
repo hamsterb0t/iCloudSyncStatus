@@ -130,7 +130,8 @@ namespace ICloudSyncStatus
 
         // ── painting
         const TextFormatFlags Line = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-        void Txt(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags extra) { TextRenderer.DrawText(g, s, f, r, c, Line | extra); }
+        // Windows draws split letters as unreadable fragments; the banner says which names are split
+        void Txt(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags extra) { TextRenderer.DrawText(g, Names.Compose(s), f, r, c, Line | extra); }
         void Ico(Graphics g, string glyph, Font f, Rectangle r, Color c)
         {
             TextRenderer.DrawText(g, glyph, f, r, c, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
@@ -463,7 +464,7 @@ namespace ICloudSyncStatus
             else if (h == "dismiss") t = L.T("dismiss.tip");
             else if (h == "fixall") t = L.T("fixAll.tip");
             else if (h == "reup") t = L.T("reupload.tip");
-            if (t != tipText) { tipText = t; tip.SetToolTip(this, t.Length > 0 ? t : null); }
+            if (t != tipText) { tipText = t; tip.SetToolTip(this, t.Length > 0 ? Names.Compose(t) : null); }
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = ""; Invalidate(); }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); scroll -= e.Delta * S(RowH) / 120; ClampScroll(); hover = ""; Invalidate(); }
