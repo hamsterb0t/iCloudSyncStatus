@@ -75,13 +75,17 @@ A repair must never cause a sync conflict, so the app follows strict rules:
 - Only the name changes, in a single step. The contents are never opened or rewritten.
 - A file waits until iCloud has finished with it. Files that are open (Windows) or were just saved wait too.
 - iCloud for Windows cannot upload a file whose name is split: it keeps retrying and never says so. Once such a file has been still for a minute, the app repairs the name, and the upload starts.
+- Such a folder is replaced by a new one with the joined name, and its contents move over one by one. If a folder with that name exists already, the app does not merge the two. You decide.
 - One name at a time. If iCloud does not confirm a rename, the app stops and tries again later.
 - An existing file is never overwritten. If the repaired name is taken, you decide.
+- On a Mac, up to 500 names are repaired per run.
 - If another device brings the split name back twice, the app leaves it alone and tells you.
 - App packages, such as `.pages`, and hidden folders are not opened.
 - Every repair is recorded, and the last run can be undone.
 
 Automatic repair is off until you turn it on.
+
+On a Mac split names are normal, and you can leave them alone if you only sync: iCloud for Windows (tested with version 15.11) creates files from a Mac with joined names. Repair the ones that you send by mail, in a ZIP file or on a USB drive.
 
 ## Privacy
 

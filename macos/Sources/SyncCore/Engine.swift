@@ -26,7 +26,8 @@ public final class Engine {
     var hiddenProblems: Set<String>?, hiddenStale: Set<String>?
     var net: [String: (UInt32, UInt32)] = [:], netAt = Date(), netDown = 0.0, netUp = 0.0
     // name repair
-    var nameIssues: [String: Bool] = [:] { didSet { nameList = nil } }, nameBlocked: [String: String] = [:] { didSet { nameList = nil } }
+    var nameIssues: [String: Bool] = [:] { didSet { nameList = nil } }
+    var nameBlocked: [String: String] = [:] { didSet { nameList = nil } }
     /// Sorted once per change: a Mac can hold tens of thousands of split names, and Swift compares those slowly
     private var nameList: [String]?
     func openNames() -> [String] {
