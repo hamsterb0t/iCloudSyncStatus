@@ -184,7 +184,7 @@ namespace ICloudSyncStatus
                     made.Add(dest); File.Copy(Native.Full(f), Native.Full(dest), true);
                     if (new FileInfo(Native.Lp(dest)).Length != new FileInfo(Native.Lp(f)).Length) return L.T("repair.backupFailed", name, "size");
                 }
-                catch (Exception ex) { return L.T("repair.backupFailed", name, ex.Message); }
+                catch (Exception ex) { return L.T("repair.backupFailed", name, ex.Message.Trim()); }
             }
             return null;
         }

@@ -87,7 +87,7 @@ namespace ICloudSyncStatus
         static string Dir(string n) { string p = Path.Combine(tmp, n); Directory.CreateDirectory(p); return p; }
         static string Put(string p, string text) { Directory.CreateDirectory(Native.Lp(Util.SafeParent(p))); File.WriteAllText(Native.Lp(p), text); return p; }
         static string[] Ls(string d) { return Directory.GetFileSystemEntries(d).Select(Util.SafeName).OrderBy(x => x, StringComparer.Ordinal).ToArray(); }
-        static Engine Eng(string root, string data) { return new Engine(root, Dir(data)) { AssumeRunning = true, NameSettleSeconds = 0, NameStuckSeconds = 3600, NameConfirmSeconds = 4, ReuploadWait = 1 }; }
+        static Engine Eng(string root, string data) { return new Engine(root, Dir(data) + "\\..\\" + data) { AssumeRunning = true, NameSettleSeconds = 0, NameStuckSeconds = 3600, NameConfirmSeconds = 4, ReuploadWait = 1 }; }
         static Snapshot Scan(Engine e) { e.RequestRescan(); DateTime t = DateTime.Now; Until(delegate { Snapshot s = e.GetSnapshot(); return s.Scanned && s.LastScan > t; }, 10); return e.GetSnapshot(); }
         static int[] Fix(Engine e) { int[] r = null; Until(() => !e.NamesBusy, 10); e.FixNames(delegate (int a, int b, int c) { r = new[] { a, b, c }; }); Until(() => r != null, 40); return r ?? new[] { -1, -1, -1 }; }
 

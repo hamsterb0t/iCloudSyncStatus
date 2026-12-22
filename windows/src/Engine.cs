@@ -72,8 +72,9 @@ namespace ICloudSyncStatus
         public Engine() : this(null, null) { }
         public Engine(string root, string dataDir)
         {
-            Root = (root ?? FindRoot()).TrimEnd('\\');
-            DataDir = dataDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "iCloudSyncStatus");
+            // Long paths are passed on with \\?\, and Windows then no longer resolves ".." or a relative path
+            Root = Path.GetFullPath(root ?? FindRoot()).TrimEnd('\\');
+            DataDir = Path.GetFullPath(dataDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "iCloudSyncStatus"));
             try { Directory.CreateDirectory(DataDir); } catch { }
         }
 
