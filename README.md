@@ -31,7 +31,7 @@ The app is not signed with a paid certificate, so the first start needs one extr
 
 ## What it does
 
-**Shows the real state.** Up to date, syncing, stalled or failing, as an icon you can read at a glance. A file that has waited for more than 30 minutes is reported, not hidden.
+**Shows the real state.** Up to date, syncing, stalled or failing, as an icon you can read at a glance. A file that has waited too long (30 minutes, more for large files) is reported, not hidden.
 
 **Shows progress and speed.** Downloads have a percentage, speed and time left for each file. [What is possible for uploads](#speed-what-can-be-measured) depends on the system.
 
