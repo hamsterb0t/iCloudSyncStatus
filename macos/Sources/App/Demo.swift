@@ -25,12 +25,12 @@ enum Demo {
         switch name {
         case "pending":
             s.pending = [
-                Pending(path: photos + "/" + f("가족 모임.mp4", "Family.mp4"), size: 1_240_000_000, upload: false, since: ago(1), fraction: 0.62, speed: 34_200_000, active: true),
+                Pending(path: photos + "/" + f("가족 모임.mp4", "Family.mp4"), size: 1_240_000_000, upload: true, since: ago(1), fraction: 0.62, speed: 34_200_000, active: true),
                 Pending(path: work + "/" + f("디자인 시안.psd", "Design draft.psd"), size: 412_000_000, upload: true, since: ago(1), fraction: 0.35, speed: 8_600_000, active: true),
                 Pending(path: docs + "/" + f("강의 녹음.m4a", "Lecture recording.m4a"), size: 84_000_000, upload: true, since: ago(4)),
                 Pending(path: docs + "/" + f("스캔 모음.pdf", "Scans.pdf"), size: 58_000_000, upload: false, since: ago(4)),
             ]
-            s.netDown = 35_100_000; s.netUp = 9_000_000
+            s.netDown = 12_400_000; s.netUp = 43_900_000
         case "problems":
             s.problems = [
                 Problem(path: photos + "/" + f("졸업 앨범.zip", "Yearbook.zip"), reason: f("iCloud 저장 공간이 부족합니다.", "Your iCloud storage is full."), why: "why.other"),
