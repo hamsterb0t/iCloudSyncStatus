@@ -147,7 +147,7 @@
   "loop.banner": "O iCloud está preso repetindo erros antigos",
   "loop.tip": "O iCloud Drive continua repetindo itens que não consegue aplicar. Isso usa um núcleo da CPU e pode atrasar os envios. Reiniciá-lo pode ajudar.",
   "why.title": "Por que isso acontece",
-  "why.orphan": "A pasta desses arquivos foi apagada no servidor, ou movê-la em outro dispositivo terminou em conflito. O iCloud não encontra lugar para os arquivos e continua tentando.\n\n1. Em iCloud.com, abra Drive > Apagados Recentemente e recupere a pasta.\n2. Se você não precisa dos arquivos, apague-os em iCloud.com ou no app Arquivos.\n3. Se ainda aparecerem na lista, reinicie o iCloud Drive.",
+  "why.orphan": "A pasta desses arquivos foi apagada no servidor, ou movê-la em outro dispositivo terminou em conflito. O iCloud não encontra lugar para os arquivos e continua tentando.\n\n1. Em iCloud.com, abra Drive > Apagados Recentemente e recupere a pasta.\n2. Se não precisar dos arquivos, exclua-os no Explorador de Arquivos deste PC. O iCloud os move para a lixeira dele.\n3. Se ainda aparecerem na lista, reinicie o iCloud Drive.",
   "why.local": "{0} desses arquivos também existem em outro local deste PC. Essas entradas provavelmente são resíduos e podem ser ignoradas.",
   "why.local.one": "{0} desses arquivos também existe em outro local deste PC. Essa entrada provavelmente é um resíduo e pode ser ignorada.",
   "why.long": "Programas do Windows muitas vezes não lidam com caminhos de 260 caracteres ou mais. Encurte o nome do arquivo ou de uma pasta acima dele.",

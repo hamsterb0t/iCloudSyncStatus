@@ -183,6 +183,8 @@ namespace ICloudSyncStatus
             foreach (string day in new[] { "Mon", "Tues", "Wed", "Weds", "Thur", "Thurs", "Fri", "Sat", "Sun" })
                 foreach (string mm in new[] { mon, mon + "x", mon + " " }) e.ParseLogLine("[1 @ " + day + " " + mm + " " + now + ".1]\t9\tERROR\tBRC::LocalContainer::GetLocalPathOfItem\tCan't find dir for item ID=D" + k++ + ", localname=d.pdf, type=file");
             Eq(e.GetSnapshot().Errors.Count, k, "every way to write a day and month"); e.Ignore(Enumerable.Range(0, k).Select(q => "item:D" + q));
+            const string gone = "0C9C0590-86B2-4E5B-8758-160085FA7784"; int errs = e.GetSnapshot().Errors.Count; e.ParseLogLine(h + "GetLocalPathOfItem\tCan't find dir for item ID=" + gone + ", localname=g.pdf, filename=g.pdf, type=doc"); Eq(e.GetSnapshot().Errors.Count, errs + 1, "one more error");
+            e.ParseLogLine("[1 @ " + t + ".9]\t9\tWARN\tBRC::ContainerScheduler::MoveItemToTrash\tCouldn't get relative path of item " + gone + ". Putting under root in trash"); Eq(e.GetSnapshot().Errors.Count, errs, "over once iCloud has put it away");
             // old logs are read once, and later only what was added
             string log = Put(tmp + "\\old.log", "[1 @ " + t + ".1]\t9\tWARN\tX::Y\t'" + r + "\\one.txt' is not on the server. Deleting from disk\n"); List<string> logs = new List<string> { log };
             e.ReadOldLogs(logs); Eq(e.GetSnapshot().Activities.Count, 2, "old log read"); e.ClearActivities(); e.ReadOldLogs(logs); Eq(e.GetSnapshot().Activities.Count, 0, "not read twice");

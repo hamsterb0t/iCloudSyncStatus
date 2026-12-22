@@ -946,6 +946,13 @@ namespace ICloudSyncStatus
             }
             else if (level == "WARN")
             {
+                if (func.EndsWith("MoveItemToTrash"))
+                {
+                    // iCloud has put the item away: its error is over
+                    Match tm = Regex.Match(msg, @"item ([0-9A-Fa-f-]{36})");
+                    if (tm.Success) lock (gate) { SyncError e; if (logErrors.TryGetValue("item:" + tm.Groups[1].Value, out e) && time >= e.LastSeen) { logErrors.Remove(e.Key); version++; } }
+                    return;
+                }
                 if (msg.Contains("is not on the server. Deleting from disk"))
                 {
                     string p = Quoted(msg);

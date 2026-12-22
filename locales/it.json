@@ -147,7 +147,7 @@
   "loop.banner": "iCloud continua a ritentare vecchi errori",
   "loop.tip": "iCloud Drive continua a ritentare elementi che non riesce ad applicare. Questo occupa un core della CPU e può rallentare i caricamenti. Riavviarlo può aiutare.",
   "why.title": "Perché succede",
-  "why.orphan": "La cartella di questi file è stata eliminata sul server, oppure il suo spostamento su un altro dispositivo ha causato un conflitto. iCloud non trova dove collocare i file e continua a riprovare.\n\n1. Su iCloud.com, apri Drive > Eliminati di recente e recupera la cartella.\n2. Se i file non ti servono, eliminali su iCloud.com o nell’app File.\n3. Se sono ancora in elenco, riavvia iCloud Drive.",
+  "why.orphan": "La cartella di questi file è stata eliminata sul server, oppure il suo spostamento su un altro dispositivo ha causato un conflitto. iCloud non trova dove collocare i file e continua a riprovare.\n\n1. Su iCloud.com, apri Drive > Eliminati di recente e recupera la cartella.\n2. Se i file non ti servono, eliminali in Esplora file su questo PC. iCloud li sposta nel proprio cestino.\n3. Se sono ancora in elenco, riavvia iCloud Drive.",
   "why.local": "{0} di questi file esistono anche altrove su questo PC. Probabilmente queste voci sono residui e si possono ignorare.",
   "why.local.one": "{0} di questi file esiste anche altrove su questo PC. Probabilmente questa voce è un residuo e si può ignorare.",
   "why.long": "I programmi Windows spesso non gestiscono percorsi di 260 o più caratteri. Abbrevia il nome del file o di una cartella superiore.",

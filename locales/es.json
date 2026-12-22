@@ -147,7 +147,7 @@
   "loop.banner": "iCloud no deja de reintentar errores antiguos",
   "loop.tip": "iCloud Drive sigue reintentando elementos que no puede aplicar. Esto ocupa un núcleo de la CPU y puede frenar las subidas. Reiniciarlo puede ayudar.",
   "why.title": "Por qué ocurre",
-  "why.orphan": "La carpeta de estos archivos se eliminó en el servidor, o moverla en otro dispositivo terminó en un conflicto. iCloud no encuentra dónde ponerlos y sigue reintentando.\n\n1. En iCloud.com, abre Drive > Eliminados recientemente y recupera la carpeta.\n2. Si no necesitas los archivos, elimínalos en iCloud.com o en la app Archivos.\n3. Si siguen en la lista, reinicia iCloud Drive.",
+  "why.orphan": "La carpeta de estos archivos se eliminó en el servidor, o moverla en otro dispositivo terminó en un conflicto. iCloud no encuentra dónde ponerlos y sigue reintentando.\n\n1. En iCloud.com, abre Drive > Eliminados recientemente y recupera la carpeta.\n2. Si no necesitas los archivos, elimínalos en el Explorador de archivos de este PC. iCloud los mueve a su papelera.\n3. Si siguen en la lista, reinicia iCloud Drive.",
   "why.local": "{0} de estos archivos también existen en otro lugar de este PC. Probablemente esas entradas sean residuos y se puedan ignorar.",
   "why.local.one": "{0} de estos archivos también existe en otro lugar de este PC. Probablemente esa entrada sea un residuo y se pueda ignorar.",
   "why.long": "Los programas de Windows a menudo no pueden con rutas de 260 caracteres o más. Acorta el nombre del archivo o de una carpeta superior.",

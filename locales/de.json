@@ -147,7 +147,7 @@
   "loop.banner": "iCloud wiederholt ständig alte Fehler",
   "loop.tip": "iCloud Drive versucht immer wieder Objekte, die nicht angewendet werden können. Das belegt einen CPU-Kern und kann Uploads aufhalten. Ein Neustart hilft eventuell.",
   "why.title": "Ursache",
-  "why.orphan": "Der Ordner dieser Dateien wurde auf dem Server gelöscht, oder das Bewegen auf einem anderen Gerät führte zu einem Konflikt. iCloud findet keinen Platz für die Dateien und versucht es immer wieder.\n\n1. Öffnen Sie auf iCloud.com „Drive“ > „Zuletzt gelöscht“ und stellen Sie den Ordner wieder her.\n2. Falls Sie die Dateien nicht benötigen, löschen Sie sie auf iCloud.com oder in der Dateien-App.\n3. Werden sie noch aufgelistet, starten Sie iCloud Drive neu.",
+  "why.orphan": "Der Ordner dieser Dateien wurde auf dem Server gelöscht, oder das Bewegen auf einem anderen Gerät führte zu einem Konflikt. iCloud findet keinen Platz für die Dateien und versucht es immer wieder.\n\n1. Öffnen Sie auf iCloud.com „Drive“ > „Zuletzt gelöscht“ und stellen Sie den Ordner wieder her.\n2. Wenn du die Dateien nicht brauchst, lösche sie auf diesem PC im Explorer. iCloud verschiebt sie in seinen Papierkorb.\n3. Werden sie noch aufgelistet, starten Sie iCloud Drive neu.",
   "why.local": "{0} dieser Dateien sind auch anderswo auf diesem PC vorhanden. Diese Einträge sind wahrscheinlich Überbleibsel und können ignoriert werden.",
   "why.local.one": "{0} dieser Dateien ist auch anderswo auf diesem PC vorhanden. Dieser Eintrag ist wahrscheinlich ein Überbleibsel und kann ignoriert werden.",
   "why.long": "Windows-Programme können Pfade ab 260 Zeichen oft nicht verarbeiten. Kürzen Sie den Namen der Datei oder eines übergeordneten Ordners.",

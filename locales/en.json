@@ -147,7 +147,7 @@
   "loop.banner": "iCloud is stuck retrying old errors",
   "loop.tip": "iCloud Drive keeps retrying items it cannot apply. This uses a CPU core and can hold up uploads. Restarting it may help.",
   "why.title": "Why this happens",
-  "why.orphan": "The folder of these files was deleted on the server, or moving it on another device ended in a conflict. iCloud finds no place for the files and keeps retrying.\n\n1. On iCloud.com, open Drive > Recently Deleted and recover the folder.\n2. If you don’t need the files, delete them on iCloud.com or in the Files app.\n3. If they are still listed, restart iCloud Drive.",
+  "why.orphan": "The folder of these files was deleted on the server, or moving it on another device ended in a conflict. iCloud finds no place for the files and keeps retrying.\n\n1. On iCloud.com, open Drive > Recently Deleted and recover the folder.\n2. If you don’t need the files, delete them in File Explorer on this PC. iCloud moves them to its trash.\n3. If they are still listed, restart iCloud Drive.",
   "why.local": "{0} of these files also exist elsewhere on this PC. Those entries are probably leftovers and can be ignored.",
   "why.local.one": "{0} of these files also exists elsewhere on this PC. That entry is probably a leftover and can be ignored.",
   "why.long": "Windows programs often cannot handle paths of 260 characters or more. Shorten the name of the file or of a folder above it.",

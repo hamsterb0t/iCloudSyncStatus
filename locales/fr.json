@@ -147,7 +147,7 @@
   "loop.banner": "iCloud réessaie sans cesse d’anciennes erreurs",
   "loop.tip": "iCloud Drive réessaie sans cesse des éléments qu’il ne peut pas appliquer. Cela occupe un cœur du processeur et peut retarder les envois. Un redémarrage peut aider.",
   "why.title": "Pourquoi cela se produit",
-  "why.orphan": "Le dossier de ces fichiers a été supprimé sur le serveur, ou son déplacement sur un autre appareil a provoqué un conflit. iCloud ne trouve aucun emplacement pour ces fichiers et réessaie sans cesse.\n\n1. Sur iCloud.com, ouvrez Drive > Supprimés récemment et récupérez le dossier.\n2. Si vous n’avez pas besoin des fichiers, supprimez-les sur iCloud.com ou dans l’app Fichiers.\n3. S’ils figurent toujours dans la liste, redémarrez iCloud Drive.",
+  "why.orphan": "Le dossier de ces fichiers a été supprimé sur le serveur, ou son déplacement sur un autre appareil a provoqué un conflit. iCloud ne trouve aucun emplacement pour ces fichiers et réessaie sans cesse.\n\n1. Sur iCloud.com, ouvrez Drive > Supprimés récemment et récupérez le dossier.\n2. Si vous n’avez pas besoin de ces fichiers, supprimez-les dans l’Explorateur de fichiers de ce PC. iCloud les place dans sa corbeille.\n3. S’ils figurent toujours dans la liste, redémarrez iCloud Drive.",
   "why.local": "{0} de ces fichiers existent aussi ailleurs sur ce PC. Ces entrées sont probablement des résidus et peuvent être ignorées.",
   "why.local.one": "{0} de ces fichiers existe aussi ailleurs sur ce PC. Cette entrée est probablement un résidu et peut être ignorée.",
   "why.long": "Les programmes Windows ne gèrent souvent pas les chemins de 260 caractères ou plus. Raccourcissez le nom du fichier ou d’un dossier parent.",
