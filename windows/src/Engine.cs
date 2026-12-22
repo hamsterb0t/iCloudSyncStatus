@@ -443,6 +443,8 @@ namespace ICloudSyncStatus
                         upSince[kv.Key] = first && m < DateTime.Now ? m : DateTime.Now;
                     }
                     files = nf;
+                    foreach (string k in nameSeen.Keys.ToList()) if (!broken.ContainsKey(k)) nameSeen.Remove(k);
+                    foreach (string k in broken.Keys) if (!nameSeen.ContainsKey(k)) nameSeen[k] = DateTime.Now;
                     nameIssues.Clear(); foreach (KeyValuePair<string, bool> kv in broken) nameIssues[kv.Key] = kv.Value;
                     foreach (string k in nameBlocked.Keys.ToList()) if (!broken.ContainsKey(k) || free.Contains(k)) nameBlocked.Remove(k);
                     foreach (string k in nameFixedPaths.Where(kv => (DateTime.Now - kv.Value).TotalMinutes > 10).Select(kv => kv.Key).ToList()) nameFixedPaths.Remove(k);

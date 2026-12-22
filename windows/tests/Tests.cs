@@ -81,7 +81,7 @@ namespace ICloudSyncStatus
         static string Dir(string n) { string p = Path.Combine(tmp, n); Directory.CreateDirectory(p); return p; }
         static string Put(string p, string text) { Directory.CreateDirectory(Native.Lp(Util.SafeParent(p))); File.WriteAllText(Native.Lp(p), text); return p; }
         static string[] Ls(string d) { return Directory.GetFileSystemEntries(d).Select(Util.SafeName).OrderBy(x => x, StringComparer.Ordinal).ToArray(); }
-        static Engine Eng(string root, string data) { return new Engine(root, Dir(data)) { AssumeRunning = true, NameSettleSeconds = 0, NameConfirmSeconds = 4, ReuploadWait = 1 }; }
+        static Engine Eng(string root, string data) { return new Engine(root, Dir(data)) { AssumeRunning = true, NameSettleSeconds = 0, NameStuckSeconds = 3600, NameConfirmSeconds = 4, ReuploadWait = 1 }; }
         static Snapshot Scan(Engine e) { e.RequestRescan(); DateTime t = DateTime.Now; Until(delegate { Snapshot s = e.GetSnapshot(); return s.Scanned && s.LastScan > t; }, 10); return e.GetSnapshot(); }
         static int[] Fix(Engine e) { int[] r = null; Until(() => !e.NamesBusy, 10); e.FixNames(delegate (int a, int b, int c) { r = new[] { a, b, c }; }); Until(() => r != null, 40); return r ?? new[] { -1, -1, -1 }; }
 
@@ -230,6 +230,13 @@ namespace ICloudSyncStatus
                 string q1 = Put(r + "\\" + D("가.txt"), "1"), q2 = Put(r + "\\" + D("나.txt"), "2"); Cloud.Uploaded(q1); Cloud.Uploaded(q2); Cloud.Confirming = false; e = Eng(r, "data-cloud2"); e.Start(); Scan(e); int[] z = null; e.FixNames(delegate (int a, int b, int c) { z = new[] { a, b, c }; });
                 Until(() => z != null, 15); Eq(z == null ? -1 : z[0], 1, "stops while iCloud is behind"); string g = new[] { r + "\\가.txt", r + "\\나.txt" }.First(File.Exists);
                 Cloud.Uploaded(g); Scan(e); Eq(e.UndoNames(), 1, "undo"); Is(File.Exists(q1) && File.Exists(q2), "undone"); e.Stop();
+
+                // iCloud cannot upload split names: what lies still is repaired without waiting for it
+                Cloud.Confirming = false; string sd = r + "\\" + D("멈춘 폴더"), sf = Put(sd + "\\" + D("멈춘.txt"), "never uploaded"); File.SetLastWriteTimeUtc(sf, DateTime.UtcNow.AddHours(-1));
+                e = Eng(r, "data-cloud4"); e.Start(); Scan(e); Fix(e); Is(File.Exists(sf), "waits at first"); e.NameStuckSeconds = 1; Thread.Sleep(1200);
+                using (File.Open(sf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { Fix(e); Is(File.Exists(sf), "not while it is open"); }
+                int[] done = Fix(e); Is(done[0] >= 2, "file and folder repaired: " + string.Join(",", done)); Eq(File.ReadAllText(r + "\\멈춘 폴더\\멈춘.txt"), "never uploaded", "content of the stuck file");
+                string fresh = Put(r + "\\" + D("새것.txt"), "new"); e.NameStuckSeconds = 30; Scan(e); Fix(e); Is(File.Exists(fresh), "a new file is left in peace"); File.Delete(fresh); e.Stop();
 
                 // undo while the folder is in use: nothing is forgotten, and a second try completes it
                 Cloud.Confirming = true; string pack = r + "\\" + D("묶음"), b1 = Put(pack + "\\" + D("안.txt"), "in"); Cloud.Uploaded(pack); Cloud.Uploaded(b1);

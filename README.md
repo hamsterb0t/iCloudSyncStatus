@@ -73,6 +73,7 @@ A repair must never cause a sync conflict, so the app follows strict rules:
 
 - Only the name changes, in a single step. The contents are never opened or rewritten.
 - A file waits until iCloud has finished with it. Files that are open (Windows) or were just saved wait too.
+- iCloud for Windows cannot upload a file whose name is split: it keeps retrying and never says so. Once such a file has been still for a minute, the app repairs the name, and the upload starts.
 - One name at a time. If iCloud does not confirm a rename, the app stops and tries again later.
 - An existing file is never overwritten. If the repaired name is taken, you decide.
 - If another device brings the split name back twice, the app leaves it alone and tells you.

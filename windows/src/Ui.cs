@@ -338,6 +338,7 @@ namespace ICloudSyncStatus
             while (!Directory.Exists(d) && d.Length > 3) d = Util.SafeParent(d);
             Run("explorer.exe", "\"" + d + "\"");
         }
+        public static void StartICloudDrive() { Run("explorer.exe", "shell:AppsFolder\\AppleInc.iCloud_nzyj5cx40ttqa!iCloudDrive"); }
         public static void OpenICloudApp() { Run("explorer.exe", "shell:AppsFolder\\AppleInc.iCloud_nzyj5cx40ttqa!iCloud"); }
         public static void OpenLogs()
         {

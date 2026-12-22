@@ -101,7 +101,8 @@ namespace ICloudSyncStatus
         public bool AutoFixNames { get { return autoFix; } set { autoFix = value; lock (gate) { nextNameFix = DateTime.MinValue; version++; } } }
         public bool NamesBusy { get { return namesBusy; } }
         internal bool AssumeRunning = false; // tests only: there is no iCloud on a temporary folder
-        public int NameSettleSeconds = 10, NameConfirmSeconds = 60;
+        public int NameSettleSeconds = 10, NameConfirmSeconds = 60, NameStuckSeconds = 60;
+        readonly Dictionary<string, DateTime> nameSeen = new Dictionary<string, DateTime>(StringComparer.Ordinal); // since when a split name has been here
 
         string NameHistoryFile { get { return Path.Combine(DataDir, "names.tsv"); } }
 
@@ -131,7 +132,7 @@ namespace ICloudSyncStatus
 
         void NoteName(string path, bool isDir)
         {
-            if (Names.Broken(Util.SafeName(path)) && !Names.Protected(path, Root)) lock (gate) { if (!nameIssues.ContainsKey(path)) { nameIssues[path] = isDir; version++; } }
+            if (Names.Broken(Util.SafeName(path)) && !Names.Protected(path, Root)) lock (gate) { if (!nameIssues.ContainsKey(path)) { nameIssues[path] = isDir; nameSeen[path] = DateTime.Now; version++; } }
         }
 
         void NameTick(DateTime now)
@@ -159,9 +160,20 @@ namespace ICloudSyncStatus
 
         enum NameCheck { Go, Wait, Blocked, Gone }
 
-        NameCheck CheckName(NameIssue n, DateTime run, out string reason)
+        // iCloud for Windows looks for every item under its joined name. It does not find a file or folder that is stored with
+        // split letters, so it can neither upload it nor mark it as done: waiting for iCloud would take forever, and the
+        // repair is what gets it moving. Only for items that have been lying still for a while
+        bool NameStuck(string path, FileRec r, bool isDir)
         {
-            reason = null;
+            DateTime seen; DateTime now = DateTime.Now;
+            if (!nameSeen.TryGetValue(path, out seen)) { nameSeen[path] = now; return NameStuckSeconds == 0; }
+            if ((now - seen).TotalSeconds < NameStuckSeconds) return false;
+            return isDir || Math.Abs((DateTime.UtcNow.Ticks - r.Mtime) / TimeSpan.TicksPerSecond) >= NameStuckSeconds;
+        }
+
+        NameCheck CheckName(NameIssue n, DateTime run, out string reason, out bool stuck)
+        {
+            reason = null; stuck = false;
             FileRec r, x; bool d;
             if (!Cf.Stat(n.Path, out r, out d) || d != n.IsDir) return NameCheck.Gone;
             string target = n.Fixed;
@@ -170,13 +182,15 @@ namespace ICloudSyncStatus
             {
                 // iCloud put the split name back twice: stop, so that the two sides never fight over it
                 if (nameHistory.Count(f => f.From == n.Path && f.To == target && (run - f.Run).TotalDays < 7) >= 2) { reason = "name.returns"; return NameCheck.Blocked; }
-                if (Util.NotInSync(r)) return NameCheck.Wait;
+                if (Util.NotInSync(r)) { if (!NameStuck(n.Path, r, n.IsDir)) return NameCheck.Wait; stuck = true; }
                 Track t;
                 if (downTrack.TryGetValue(n.Path, out t) && t.Speed > 0) return NameCheck.Wait;
                 if (!n.IsDir && (DateTime.UtcNow.Ticks - r.Mtime) / TimeSpan.TicksPerSecond < NameSettleSeconds && r.Mtime <= DateTime.UtcNow.Ticks) return NameCheck.Wait;
                 if (n.IsDir)
                 {
-                    foreach (KeyValuePair<string, FileRec> kv in files) if (Util.UploadPending(kv.Value) && Util.Under(kv.Key, n.Path)) return NameCheck.Wait;
+                    // Nothing inside can be uploaded either, but a file that was saved just now is left in peace
+                    foreach (KeyValuePair<string, FileRec> kv in files)
+                        if (Util.UploadPending(kv.Value) && Util.Under(kv.Key, n.Path)) { if (!NameStuck(n.Path, r, true) || Math.Abs((DateTime.UtcNow.Ticks - kv.Value.Mtime) / TimeSpan.TicksPerSecond) < NameStuckSeconds) return NameCheck.Wait; stuck = true; }
                     foreach (string k in nameIssues.Keys) if (k != n.Path && Util.Under(k, n.Path) && !nameBlocked.ContainsKey(k)) return NameCheck.Wait; // inside first
                 }
             }
@@ -192,8 +206,8 @@ namespace ICloudSyncStatus
             for (int i = 0; i < list.Count; i++)
             {
                 if (stopping || fixStatus != null || !(running || AssumeRunning)) { wait += list.Count - i; break; }
-                NameIssue n = list[i]; string reason;
-                NameCheck c = CheckName(n, run, out reason);
+                NameIssue n = list[i]; string reason; bool stuck;
+                NameCheck c = CheckName(n, run, out reason, out stuck);
                 if (c == NameCheck.Gone) { lock (gate) { nameIssues.Remove(n.Path); nameBlocked.Remove(n.Path); version++; } continue; }
                 if (c == NameCheck.Blocked) { blocked++; lock (gate) { nameBlocked[n.Path] = reason; version++; } continue; }
                 lock (gate) nameBlocked.Remove(n.Path);
@@ -229,6 +243,8 @@ namespace ICloudSyncStatus
                 AddActivity(Kind.NameFixed, target, null, DateTime.Now);
 
                 // One at a time: wait until iCloud has taken this rename before starting the next
+                // (what iCloud could not take before has no place in that queue: its upload only begins now)
+                if (stuck) continue;
                 if (!Confirm(target)) { nextNameFix = DateTime.Now.AddMinutes(10); wait += list.Count - i - 1; break; }
             }
             return new[] { ok, wait, blocked };

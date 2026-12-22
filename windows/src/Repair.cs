@@ -233,10 +233,11 @@ namespace ICloudSyncStatus
                     {
                         try
                         {
-                            string dest = Unique(kv.Key);
+                            // Back under the joined name: iCloud cannot upload a split one
+                            string want = Util.Combine(Util.SafeParent(kv.Key), Names.Compose(Util.SafeName(kv.Key))), dest = Unique(want);
                             Move(kv.Value, dest); back++;
                             lock (gate) { foreach (string k in upSince.Keys.Where(k => Util.Under(k, kv.Key)).ToList()) upSince[k] = DateTime.Now; }
-                            if (!Util.Same(dest, kv.Key)) notes.Add(L.T("repair.renamed", name, Util.SafeName(dest)));
+                            if (!Util.Same(dest, want)) notes.Add(L.T("repair.renamed", name, Util.SafeName(dest)));
                             break;
                         }
                         catch (Exception ex)
@@ -298,7 +299,8 @@ namespace ICloudSyncStatus
                 {
                     Thread.Sleep(1000);
                     if (ICloudPids().Any(id => !old.Contains(id))) return true;
-                    if (i == 19) Shell.OpenICloudApp(); // did not come back by itself
+                    if (i == 2) Shell.StartICloudDrive(); // does not come back by itself while the iCloud app is open
+                    if (i == 19) Shell.OpenICloudApp();
                 }
             }
             catch { }
