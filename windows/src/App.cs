@@ -266,22 +266,31 @@ namespace ICloudSyncStatus
             Directory.CreateDirectory(dir);
             string tag = "-" + (Theme.AppsDark() ? "dark" : "light") + "-" + L.Code; Flyout f = new Flyout(e, st);
             string[] scenes = { "activity", "pending", "problems", "names" };
-            f.Restyle(); f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-6000, 0); f.Pinned = true; f.Show();
+            f.Restyle(); f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-6000, 0); f.Pinned = f.Quiet = true; f.Show();
             for (int i = 0; i < scenes.Length; i++)
             {
                 f.SetScale(scale); f.Restyle(); f.SetTab(i == 3 ? 0 : i); f.SetSnapshot(Make(scenes[i])); f.SetScale(scale);
                 Shot(f, Path.Combine(dir, scenes[i] + tag + ".png"));
             }
-            using (SettingsForm s = new SettingsForm(e, st, f, true)) { s.Rescale(scale); s.StartPosition = FormStartPosition.Manual; s.Location = new Point(-6000, 0); s.Show(); Shot(s, Path.Combine(dir, "settings" + tag + ".png")); }
+            using (SettingsForm s = new SettingsForm(e, st, f, true)) { s.Quiet = true; s.Rescale(scale); s.StartPosition = FormStartPosition.Manual; s.Location = new Point(-6000, 0); s.Show(); Shot(s, Path.Combine(dir, "settings" + tag + ".png")); }
         }
+        static byte[] lastShot;
         static void Shot(Form f, string file)
         {
-            for (int i = 0; i < 6; i++) { f.Refresh(); Application.DoEvents(); Thread.Sleep(50); }
-            using (Bitmap b = new Bitmap(f.Width, f.Height))
+            // Windows may still hand out the previous picture: wait until a new, complete one arrives
+            for (int i = 0; i < 100; i++)
             {
-                using (Graphics g = Graphics.FromImage(b)) { IntPtr h = g.GetHdc(); Native.PrintWindow(f.Handle, h, 2); g.ReleaseHdc(h); }
-                b.Save(file, ImageFormat.Png);
+                f.Refresh(); Application.DoEvents(); Thread.Sleep(50);
+                if (i < 6) continue;
+                using (Bitmap b = new Bitmap(f.Width, f.Height)) using (MemoryStream m = new MemoryStream())
+                {
+                    using (Graphics g = Graphics.FromImage(b)) { IntPtr h = g.GetHdc(); Native.PrintWindow(f.Handle, h, 2); g.ReleaseHdc(h); }
+                    b.Save(m, ImageFormat.Png);
+                    if (m.Length < 20000 || (lastShot != null && m.ToArray().SequenceEqual(lastShot))) continue;
+                    lastShot = m.ToArray(); File.WriteAllBytes(file, lastShot); return;
+                }
             }
+            throw new Exception("no picture: " + file);
         }
     }
 }

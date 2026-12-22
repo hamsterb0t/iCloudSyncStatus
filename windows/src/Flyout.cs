@@ -86,6 +86,7 @@ namespace ICloudSyncStatus
 
         int S(float v) { return (int)Math.Round(v * sc); }
 
+        internal bool Quiet; protected override bool ShowWithoutActivation { get { return Quiet; } } // pictures: never take the keyboard
         protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ClassStyle |= 0x20000; cp.ExStyle |= 0x80; return cp; } } // shadow, tool window
         protected override void OnHandleCreated(EventArgs e)
         {

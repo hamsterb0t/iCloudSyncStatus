@@ -27,6 +27,7 @@ namespace ICloudSyncStatus
             refresh.Tick += delegate { Live(); }; refresh.Start();
             Disposed += delegate { refresh.Dispose(); foreach (Font x in new[] { body, bold, head, small }) x.Dispose(); };
         }
+        internal bool Quiet; protected override bool ShowWithoutActivation { get { return Quiet; } }
         public void Rescale(float v) { s = v; Build(); }
         int S(int v) { return (int)Math.Round(v * s); }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.TitleBar(this); }

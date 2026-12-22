@@ -16,16 +16,16 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: ./windows/build.ps1 -Test
         shell: powershell
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: windows, path: dist/iCloudSyncStatus.exe }
   mac:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swift test --package-path macos
       - run: macos/build.sh
       - name: Pictures with invented files
@@ -33,9 +33,9 @@ jobs:
           for l in en ko; do for t in light dark; do
             "dist/iCloud Sync Status.app/Contents/MacOS/iCloudSyncStatus" --render dist/pictures --lang $l --theme $t
           done; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: mac, path: dist/iCloudSyncStatus-mac.zip }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: mac-pictures, path: dist/pictures }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -44,7 +44,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { path: files }
       - run: |
           cd files && cp windows/iCloudSyncStatus.exe mac/iCloudSyncStatus-mac.zip . && sha256sum iCloudSyncStatus.exe iCloudSyncStatus-mac.zip > SHA256SUMS.txt
