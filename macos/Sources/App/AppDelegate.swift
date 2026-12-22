@@ -156,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         let old = last; last = s
         if model.snap.state != s.state || popover.isShown || settings?.isVisible == true || old == nil { model.snap = s }
         icon()
-        if args.contains("--log") { print("\(s.title) | \(s.subtitle) | \(s.transferLine) | \(s.activities.first.map { $0.kind.rawValue + " " + $0.path } ?? "")"); fflush(stdout) }
+        if args.contains("--log") { print("\(s.title) | \(s.subtitle) | \(s.transferLine) | \(s.activities.first.map { $0.kind.rawValue + " " + $0.path } ?? "") | \(model.engine?.transfers.raw ?? "")"); fflush(stdout) }
         guard let o = old, o.scanned, model.notify, !popover.isShown else { return }
         let new = Set(s.problems.map(\.key)).subtracting(o.problems.map(\.key))
         if !new.isEmpty { post(L.n("st.errors", s.problems.count), L.t("note.errors")) }

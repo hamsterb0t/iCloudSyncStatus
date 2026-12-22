@@ -17,7 +17,7 @@ public final class Engine {
 
     let q = DispatchQueue(label: "sync", qos: .utility)
     var timer: DispatchSourceTimer?, stream: FSEventStreamRef?, streamRoots: [String] = []
-    let transfers = Transfers()
+    public let transfers = Transfers()
     var live: [String: Transfers.Live] = [:]
     var files: [String: Rec] = [:], dirs: [String: Dir] = [:]
     var activities: [Activity] = [], ignored: Set<String> = [], changed: Set<String> = []
@@ -261,6 +261,8 @@ public final class Engine {
             r.e = e; r.s = s; files[p] = r
             if was.s.inCloudOnly && !s.inCloudOnly { notes.append(Activity(time: Date(), kind: .downloaded, path: r.path)) }
             else if !was.s.uploaded && s.settled && !s.inCloudOnly { notes.append(Activity(time: Date(), kind: .uploaded, path: r.path)) }
+            else if !was.s.inCloudOnly && s.inCloudOnly { notes.append(Activity(time: Date(), kind: .freedUp, path: r.path)) }
+            else if !s.inCloudOnly && (e.mtime != was.e.mtime || e.size != was.e.size) { notes.append(Activity(time: Date(), kind: .modified, path: r.path)) }
         }
         note(notes)
     }

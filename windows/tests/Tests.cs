@@ -90,7 +90,7 @@ namespace ICloudSyncStatus
             Cf.Expose(); L.Use("en"); tmp = Path.Combine(Path.GetTempPath(), "iCloudSyncStatus-tests-" + Process.GetCurrentProcess().Id); Directory.CreateDirectory(tmp);
             foreach (KeyValuePair<string, Action> t in new Dictionary<string, Action> {
                 { "compose", Compose }, { "locales", Locales }, { "util", Utils }, { "rename", Rename }, { "log", Log }, { "folder", OtherFolder },
-                { "watch", Watch }, { "names", NamesInCloud }, { "reupload", Reupload }, { "recover", Recover }, { "ui", Ui } })
+                { "watch", Watch }, { "names", NamesInCloud }, { "reupload", Reupload }, { "recover", Recover }, { "trash", Trash }, { "race", Race }, { "ui", Ui } })
             {
                 if (a.Length > 0 && !a.Contains(t.Key)) continue;
                 Stopwatch w = Stopwatch.StartNew(); int f0 = failed;
@@ -230,6 +230,12 @@ namespace ICloudSyncStatus
                 string q1 = Put(r + "\\" + D("가.txt"), "1"), q2 = Put(r + "\\" + D("나.txt"), "2"); Cloud.Uploaded(q1); Cloud.Uploaded(q2); Cloud.Confirming = false; e = Eng(r, "data-cloud2"); e.Start(); Scan(e); int[] z = null; e.FixNames(delegate (int a, int b, int c) { z = new[] { a, b, c }; });
                 Until(() => z != null, 15); Eq(z == null ? -1 : z[0], 1, "stops while iCloud is behind"); string g = new[] { r + "\\가.txt", r + "\\나.txt" }.First(File.Exists);
                 Cloud.Uploaded(g); Scan(e); Eq(e.UndoNames(), 1, "undo"); Is(File.Exists(q1) && File.Exists(q2), "undone"); e.Stop();
+
+                // undo while the folder is in use: nothing is forgotten, and a second try completes it
+                Cloud.Confirming = true; string pack = r + "\\" + D("묶음"), b1 = Put(pack + "\\" + D("안.txt"), "in"); Cloud.Uploaded(pack); Cloud.Uploaded(b1);
+                e = Eng(r, "data-cloud3"); e.Start(); Scan(e); Until(() => Fix(e)[0] == 0, 20); Is(File.Exists(r + "\\묶음\\안.txt"), "folder and file repaired"); int all = e.UndoableNames; Is(all >= 1, "undoable");
+                using (File.Open(r + "\\묶음\\안.txt", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { e.UndoNames(); Is(e.UndoableNames >= 1, "still undoable"); }
+                Until(() => { Thread.Sleep(300); e.UndoNames(); return e.UndoableNames == 0; }, 20); Is(File.Exists(b1), "undone at the second try"); e.Stop();
             }
             finally { Cloud.Unregister(r); }
         }
@@ -244,6 +250,8 @@ namespace ICloudSyncStatus
             }
             Is(File.ReadAllText(a) == "1" && File.ReadAllText(b) == "2" && File.ReadAllText(c) == "3", "everything is back in place"); Eq(Ls(r).Length, 3, "no duplicates");
             Eq(Directory.GetFiles(data + "\\backup", "*", SearchOption.AllDirectories).Length, 2, "backups"); Is(!Directory.Exists(data + "\\staging") || Directory.GetFileSystemEntries(data + "\\staging").Length == 0, "staging empty");
+            // a path that only gets too long in the staging folder
+            string deep = r + "\\" + new string('d', Math.Max(1, 205 - r.Length)); Put(deep + "\\1.txt", "long"); Is(e.Reupload(new List<string> { deep }).Contains("1 item is back"), "long path"); Eq(File.ReadAllText(deep + "\\1.txt"), "long", "long path content");
             // a new file takes the place while the original is out
             Thread t = new Thread(delegate () { e.Reupload(new List<string> { c }); }); t.Start(); Until(() => !File.Exists(c), 5); Put(c, "new"); t.Join(); Eq(File.ReadAllText(c), "new", "new file kept"); Eq(File.ReadAllText(r + "\\c (recovered).txt"), "3", "original kept next to it");
         }
@@ -272,13 +280,34 @@ namespace ICloudSyncStatus
         }
         static void Usable(Control c) { c.Font.ToHfont(); foreach (Control k in c.Controls) Usable(k); }
 
+        static void Trash()
+        {
+            // two files with the same name are in the trash: the app must not guess which belongs where
+            string r = Dir("trash"), data = Dir("data-trash"); Put(r + "\\.Trash\\x\\notes.txt", "A"); Put(r + "\\.Trash\\y\\notes.txt", "B"); Put(r + "\\.Trash\\only.txt", "C");
+            File.WriteAllLines(data + "\\activity.tsv", new[] { "A\\notes.txt", "B\\notes.txt", "A\\only.txt" }.Select(p => DateTime.Now.Ticks + "\t" + (int)Kind.RemovedNotOnServer + "\t" + r + "\\" + p + "\t"));
+            Engine e = Eng(r, "data-trash"); e.Start(); Scan(e); List<KeyValuePair<string, string>> l = e.TrashedByICloud();
+            Eq(l.Count, 3, "all found"); Eq(string.Join("|", l.Where(x => x.Value != null).Select(x => Util.SafeName(x.Key))), "only.txt", "only the clear one goes back to its place");
+            e.RestoreFromTrash(l); Eq(File.ReadAllText(r + "\\A\\only.txt"), "C", "restored"); Is(!File.Exists(r + "\\A\\notes.txt") && !File.Exists(r + "\\B\\notes.txt"), "no guess"); Eq(Directory.GetFiles(r + "\\" + L.T("repair.folder")).Length, 2, "both kept"); e.Stop();
+        }
+
+        static void Race()
+        {
+            string r = Dir("race"); for (int i = 0; i < 1500; i++) Put(r + "\\d" + i % 50 + "\\" + i + ".txt", "x");
+            Engine e = Eng(r, "data-race"); e.Start(); Scan(e); int extra = 0; DateTime end = DateTime.Now.AddSeconds(5);
+            while (DateTime.Now < end) { Put(r + "\\d" + extra % 50 + "\\new" + extra + ".txt", "y"); if (extra % 5 == 0) File.Delete(r + "\\d" + extra % 50 + "\\" + extra + ".txt"); extra++; e.RequestRescan(); Thread.Sleep(10); }
+            int want = Directory.GetFiles(r, "*", SearchOption.AllDirectories).Length; Is(Until(() => e.GetSnapshot().LocalCount == want, 5), "nothing lost while scanning: " + e.GetSnapshot().LocalCount + " of " + want); e.Stop();
+        }
+
         static void Recover()
         {
             // power loss in the middle of "upload again"
             string r = Dir("rec"), data = Dir("data-rec"), st = data + "\\staging\\20260101-000000"; Put(st + "\\A\\1.txt", "1"); Put(st + "\\2.txt", "2"); Put(r + "\\2.txt", "newer");
             Util.WriteLines(st + "\\journal.tsv", new[] { r + "\\A\t" + st + "\\A", r + "\\2.txt\t" + st + "\\2.txt", r + "\\3.txt\t" + st + "\\3.txt" }); Put(data + "\\staging\\other\\keep.txt", "k");
             Engine e = Eng(r, "data-rec"); e.Start(); Eq(e.Recovered, 2, "put back"); Eq(File.ReadAllText(r + "\\A\\1.txt"), "1", "folder"); Eq(File.ReadAllText(r + "\\2.txt"), "newer", "newer kept"); Eq(File.ReadAllText(r + "\\2 (recovered).txt"), "2", "older next to it");
-            Is(!Directory.Exists(st), "cleaned up"); Is(File.Exists(data + "\\staging\\other\\keep.txt"), "unknown files are not deleted"); e.Stop();
+            Is(!Directory.Exists(st), "cleaned up");
+            // the same, but the journal did not reach the disk
+            string s2 = data + "\\staging\\20260102-000000"; Put(s2 + "\\B\\sub\\4.txt", "4"); Put(s2 + "\\A\\1.txt", "older"); File.WriteAllBytes(s2 + "\\journal.tsv", new byte[64]); Eq(e.RecoverStaging(), 2, "found without the journal");
+            Eq(File.ReadAllText(r + "\\B\\sub\\4.txt"), "4", "folder without journal"); Eq(File.ReadAllText(r + "\\A\\1.txt"), "1", "existing file kept"); Eq(File.ReadAllText(r + "\\A\\1 (recovered).txt"), "older", "other version next to it"); Is(!Directory.Exists(s2), "cleaned up too"); Is(File.Exists(data + "\\staging\\other\\keep.txt"), "unknown files are not deleted"); e.Stop();
         }
     }
 }
