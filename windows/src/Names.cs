@@ -1,0 +1,273 @@
+// Repairs file names whose Hangul (or accents) arrive split into separate letters from macOS.
+// Rule: never touch an item that is still syncing, open, or whose repaired name is already taken.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+
+namespace ICloudSyncStatus
+{
+    static class Names
+    {
+        static bool Joins(char c)
+        {
+            if ((c >= '\u1160' && c <= '\u11FF') || (c >= '\uD7B0' && c <= '\uD7FB')) return true; // vowel / final jamo
+            return c >= '\u0300' && char.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark;
+        }
+
+        // Joins split letters only. Full NFC would also replace look-alike characters (such as
+        // compatibility Hanja) with different ones, so each cluster is accepted only if it got shorter.
+        public static string Compose(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            StringBuilder o = null;
+            int i = 0, copied = 0;
+            while (i < s.Length)
+            {
+                int start = i;
+                i += char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]) ? 2 : 1;
+                int bas = i;
+                while (i < s.Length && Joins(s[i])) i++;
+                if (i == bas) continue;
+                string seg = s.Substring(start, i - start), c;
+                try { c = seg.Normalize(NormalizationForm.FormC); } catch (ArgumentException) { continue; }
+                if (c.Length >= seg.Length) continue;
+                if (o == null) o = new StringBuilder(s.Length);
+                o.Append(s, copied, start - copied).Append(c);
+                copied = i;
+            }
+            if (o == null) return s;
+            return o.Append(s, copied, s.Length - copied).ToString();
+        }
+        public static bool Broken(string name) { return !string.Equals(Compose(name), name, StringComparison.Ordinal); }
+
+        static readonly string[] Packages = { ".app", ".bundle", ".framework", ".pages", ".numbers", ".key", ".rtfd", ".photoslibrary", ".band", ".logicx",
+            ".fcpbundle", ".imovielibrary", ".xcodeproj", ".xcworkspace", ".playground", ".scriv", ".sparsebundle", ".dtbase2", ".ulysses", ".oo3", ".graffle" };
+
+        // Contents of app packages and hidden folders refer to each other by exact name: leave them alone
+        public static bool Protected(string path, string root)
+        {
+            string rel = path.Length > root.Length ? path.Substring(root.Length).TrimStart('\\') : "";
+            string[] seg = rel.Split('\\');
+            for (int i = 0; i < seg.Length; i++)
+            {
+                if (seg[i].StartsWith(".") || Util.Same(seg[i], "node_modules")) return true;
+                if (i < seg.Length - 1 && Packages.Any(p => seg[i].EndsWith(p, StringComparison.OrdinalIgnoreCase))) return true;
+            }
+            return false;
+        }
+
+        // Files before the folders that contain them
+        public static IEnumerable<NameIssue> Order(IEnumerable<NameIssue> l)
+        {
+            return l.OrderByDescending(x => x.Path.Count(c => c == '\\')).ThenBy(x => x.IsDir).ThenBy(x => x.Path, StringComparer.Ordinal);
+        }
+
+        // For folders outside iCloud Drive (USB sticks, unzipped archives). Returns {fixed, skipped}
+        public static int[] FixFolder(string root)
+        {
+            List<NameIssue> found = new List<NameIssue>();
+            Stack<string> st = new Stack<string>(); st.Push(root.TrimEnd('\\'));
+            while (st.Count > 0)
+            {
+                string d = st.Pop();
+                Cf.List(d, delegate (Cf.WFD w)
+                {
+                    string full = Util.Combine(d, w.Name);
+                    if (Protected(full, root)) return;
+                    bool dir = (w.Attr & 0x10) != 0;
+                    if (dir && !Engine.IsLink(w)) st.Push(full);
+                    if (Broken(w.Name)) found.Add(new NameIssue { Path = full, IsDir = dir });
+                });
+            }
+            int ok = 0, no = 0;
+            foreach (NameIssue n in Order(found)) { if (Native.RenameExclusive(n.Path, n.Fixed) == 0) ok++; else no++; }
+            return new[] { ok, no };
+        }
+    }
+
+    partial class Engine
+    {
+        class Fix { public DateTime Run; public string From, To; }
+        readonly Dictionary<string, bool> nameIssues = new Dictionary<string, bool>(StringComparer.Ordinal); // path → is folder
+        readonly Dictionary<string, string> nameBlocked = new Dictionary<string, string>(StringComparer.Ordinal); // path → reason key
+        readonly List<Fix> nameHistory = new List<Fix>();
+        DateTime nextNameFix = DateTime.MinValue;
+        volatile bool namesBusy, stopping;
+        volatile bool autoFix;
+        public bool AutoFixNames { get { return autoFix; } set { autoFix = value; lock (gate) { nextNameFix = DateTime.MinValue; version++; } } }
+        public bool NamesBusy { get { return namesBusy; } }
+        internal bool AssumeRunning = false; // tests only: there is no iCloud on a temporary folder
+        public int NameSettleSeconds = 10, NameConfirmSeconds = 60;
+
+        string NameHistoryFile { get { return Path.Combine(DataDir, "names.tsv"); } }
+
+        void LoadNameHistory()
+        {
+            try
+            {
+                if (!File.Exists(NameHistoryFile)) return;
+                foreach (string l in File.ReadAllLines(NameHistoryFile, Encoding.UTF8))
+                {
+                    string[] p = l.Split('\t'); long t;
+                    if (p.Length == 3 && long.TryParse(p[0], out t)) nameHistory.Add(new Fix { Run = new DateTime(t), From = p[1], To = p[2] });
+                }
+            }
+            catch { }
+        }
+        void SaveNameHistory()
+        {
+            List<string> l;
+            lock (gate)
+            {
+                if (nameHistory.Count > 5000) nameHistory.RemoveRange(0, nameHistory.Count - 5000);
+                l = nameHistory.Select(f => f.Run.Ticks + "\t" + f.From + "\t" + f.To).ToList();
+            }
+            Util.WriteLines(NameHistoryFile, l);
+        }
+
+        void NoteName(string path, bool isDir)
+        {
+            if (Names.Broken(Util.SafeName(path)) && !Names.Protected(path, Root)) lock (gate) { if (!nameIssues.ContainsKey(path)) { nameIssues[path] = isDir; version++; } }
+        }
+
+        void NameTick(DateTime now)
+        {
+            if (!autoFix || namesBusy || now < nextNameFix) return;
+            lock (gate) { if (!scanned || !(running || AssumeRunning) || fixStatus != null || nameIssues.Count == 0 || nameIssues.Keys.All(k => nameBlocked.ContainsKey(k))) return; }
+            nextNameFix = now.AddSeconds(30);
+            FixNames(null);
+        }
+
+        // Repairs all known names in the background. done(fixed, waiting, blocked)
+        public bool FixNames(Action<int, int, int> done)
+        {
+            lock (gate) { if (namesBusy) return false; namesBusy = true; }
+            Thread t = new Thread(delegate ()
+            {
+                int[] r = { 0, 0, 0 };
+                try { r = RunNameFix(); } catch { }
+                finally { namesBusy = false; lock (gate) { version++; } }
+                if (done != null) done(r[0], r[1], r[2]);
+            });
+            t.IsBackground = true; t.Start();
+            return true;
+        }
+
+        enum NameCheck { Go, Wait, Blocked, Gone }
+
+        NameCheck CheckName(NameIssue n, DateTime run, out string reason)
+        {
+            reason = null;
+            FileRec r, x; bool d;
+            if (!Cf.Stat(n.Path, out r, out d) || d != n.IsDir) return NameCheck.Gone;
+            string target = n.Fixed;
+            if (Cf.Stat(target, out x, out d)) { reason = "name.taken"; return NameCheck.Blocked; }
+            lock (gate)
+            {
+                // iCloud put the split name back twice: stop, so that the two sides never fight over it
+                if (nameHistory.Count(f => f.From == n.Path && f.To == target && (run - f.Run).TotalDays < 7) >= 2) { reason = "name.returns"; return NameCheck.Blocked; }
+                if (Util.NotInSync(r)) return NameCheck.Wait;
+                Track t;
+                if (downTrack.TryGetValue(n.Path, out t) && t.Speed > 0) return NameCheck.Wait;
+                if (!n.IsDir && (DateTime.UtcNow.Ticks - r.Mtime) / TimeSpan.TicksPerSecond < NameSettleSeconds && r.Mtime <= DateTime.UtcNow.Ticks) return NameCheck.Wait;
+                if (n.IsDir)
+                {
+                    foreach (KeyValuePair<string, FileRec> kv in files) if (Util.UploadPending(kv.Value) && Util.Under(kv.Key, n.Path)) return NameCheck.Wait;
+                    foreach (string k in nameIssues.Keys) if (k != n.Path && Util.Under(k, n.Path) && !nameBlocked.ContainsKey(k)) return NameCheck.Wait; // inside first
+                }
+            }
+            return NameCheck.Go;
+        }
+
+        int[] RunNameFix()
+        {
+            DateTime run = DateTime.Now;
+            int ok = 0, wait = 0, blocked = 0;
+            List<NameIssue> list;
+            lock (gate) { list = Names.Order(nameIssues.Select(kv => new NameIssue { Path = kv.Key, IsDir = kv.Value })).ToList(); }
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (stopping || fixStatus != null || !(running || AssumeRunning)) { wait += list.Count - i; break; }
+                NameIssue n = list[i]; string reason;
+                NameCheck c = CheckName(n, run, out reason);
+                if (c == NameCheck.Gone) { lock (gate) { nameIssues.Remove(n.Path); nameBlocked.Remove(n.Path); version++; } continue; }
+                if (c == NameCheck.Blocked) { blocked++; lock (gate) { nameBlocked[n.Path] = reason; version++; } continue; }
+                lock (gate) nameBlocked.Remove(n.Path);
+                if (c == NameCheck.Wait) { wait++; continue; }
+
+                string target = n.Fixed;
+                // Recorded before the rename, so the loop guard also holds if the app is closed right here
+                Fix f = new Fix { Run = run, From = n.Path, To = target };
+                lock (gate) nameHistory.Add(f);
+                SaveNameHistory();
+                int err = Native.RenameExclusive(n.Path, target);
+                if (err != 0)
+                {
+                    lock (gate) nameHistory.Remove(f);
+                    SaveNameHistory();
+                    if (err == 183 || err == 80) { blocked++; lock (gate) { nameBlocked[n.Path] = "name.taken"; version++; } }
+                    else wait++; // open in another program, no permission right now: try again later
+                    continue;
+                }
+                ok++;
+                lock (gate)
+                {
+                    nameIssues.Remove(n.Path);
+                    if (n.IsDir)
+                    {
+                        foreach (string k in files.Keys.Where(k => Util.Under(k, n.Path)).ToList()) { FileRec r = files[k]; files.Remove(k); files[target + k.Substring(n.Path.Length)] = r; }
+                        foreach (string k in nameIssues.Keys.Where(k => Util.Under(k, n.Path)).ToList()) { bool d = nameIssues[k]; nameIssues.Remove(k); nameBlocked.Remove(k); nameIssues[target + k.Substring(n.Path.Length)] = d; }
+                    }
+                    else { FileRec r; if (files.TryGetValue(n.Path, out r)) { files.Remove(n.Path); files[target] = r; } }
+                    nameFixedPaths[target] = run;
+                    statsDirty = true; version++;
+                }
+                AddActivity(Kind.NameFixed, target, null, DateTime.Now);
+
+                // One at a time: wait until iCloud has taken this rename before starting the next
+                if (!Confirm(target)) { nextNameFix = DateTime.Now.AddMinutes(10); wait += list.Count - i - 1; break; }
+            }
+            return new[] { ok, wait, blocked };
+        }
+
+        bool Confirm(string path)
+        {
+            DateTime until = DateTime.Now.AddSeconds(NameConfirmSeconds);
+            int good = 0;
+            while (DateTime.Now < until && !stopping)
+            {
+                Thread.Sleep(400);
+                FileRec r; bool d;
+                if (!Cf.Stat(path, out r, out d)) return false; // moved or taken back meanwhile
+                good = Util.NotInSync(r) ? 0 : good + 1;
+                if (good >= 3) return true;
+            }
+            return false;
+        }
+
+        public int UndoableNames { get { lock (gate) { if (nameHistory.Count == 0) return 0; DateTime r = nameHistory[nameHistory.Count - 1].Run; return nameHistory.Count(f => f.Run == r); } } }
+
+        // Puts the names of the last run back (newest first). Returns how many
+        public int UndoNames()
+        {
+            List<Fix> l;
+            lock (gate)
+            {
+                if (namesBusy || nameHistory.Count == 0) return 0;
+                DateTime r = nameHistory[nameHistory.Count - 1].Run;
+                l = nameHistory.Where(f => f.Run == r).Reverse().ToList();
+                foreach (Fix f in l) nameHistory.Remove(f);
+            }
+            autoFix = false;
+            int n = 0;
+            foreach (Fix f in l) if (Native.RenameExclusive(f.To, f.From) == 0) n++;
+            SaveNameHistory();
+            RequestRescan();
+            return n;
+        }
+    }
+}

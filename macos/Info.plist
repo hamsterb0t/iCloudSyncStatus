@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>io.github.hamsterb0t.iCloudSyncStatus</string>
+  <key>CFBundleName</key><string>iCloud Sync Status</string>
+  <key>CFBundleExecutable</key><string>iCloudSyncStatus</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>2.0.0</string>
+  <key>CFBundleVersion</key><string>2.0.0</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>ko</string><string>ja</string><string>zh-Hans</string><string>zh-Hant</string><string>es</string><string>fr</string><string>de</string><string>pt-BR</string><string>it</string></array>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSFileProviderDomainUsageDescription</key><string>Shows the sync status of your iCloud Drive files.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Shows the sync status of your Desktop, which is in iCloud Drive.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Shows the sync status of your Documents, which are in iCloud Drive.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>Repairs file names in the folder that you choose.</string>
+  <key>NSHumanReadableCopyright</key><string>MIT License. Not affiliated with Apple.</string>
+</dict>
+</plist>

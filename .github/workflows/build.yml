@@ -1,0 +1,52 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./windows/build.ps1 -Test
+        shell: powershell
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/iCloudSyncStatus.exe }
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path macos
+      - run: macos/build.sh
+      - name: Pictures with invented files
+        run: |
+          for l in en ko; do for t in light dark; do
+            "dist/iCloud Sync Status.app/Contents/MacOS/iCloudSyncStatus" --render dist/pictures --lang $l --theme $t
+          done; done
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/iCloudSyncStatus-mac.zip }
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-pictures, path: dist/pictures }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files }
+      - run: |
+          cd files && cp windows/iCloudSyncStatus.exe mac/iCloudSyncStatus-mac.zip . && sha256sum iCloudSyncStatus.exe iCloudSyncStatus-mac.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --draft --generate-notes --title "$GITHUB_REF_NAME" iCloudSyncStatus.exe iCloudSyncStatus-mac.zip SHA256SUMS.txt
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
