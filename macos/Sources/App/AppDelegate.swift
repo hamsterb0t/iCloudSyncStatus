@@ -137,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         engine.setAutoFix(model.autoFix)
         engine.onChange = { [weak self] in self?.update($0) }
         engine.start()
+        if args.contains("--show") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.popover.behavior = .applicationDefined; self.show(); self.model.tab = Int(option("--show") ?? "") ?? 0 } }
         if Bundle.main.bundleIdentifier != nil {
             let c = UNUserNotificationCenter.current(); c.delegate = self
             c.requestAuthorization(options: [.alert]) { _, _ in }
@@ -150,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         let old = last; last = s
         if model.snap.state != s.state || popover.isShown || settings?.isVisible == true || old == nil { model.snap = s }
         icon()
+        if args.contains("--log") { print("\(s.title) | \(s.subtitle) | \(s.transferLine) | \(s.activities.first.map { $0.kind.rawValue + " " + $0.path } ?? "")"); fflush(stdout) }
         guard let o = old, o.scanned, model.notify, !popover.isShown else { return }
         let new = Set(s.problems.map(\.key)).subtracting(o.problems.map(\.key))
         if !new.isEmpty { post(L.n("st.errors", s.problems.count), L.t("note.errors")) }

@@ -86,8 +86,7 @@ public struct Snapshot {
         case .ok: return L.t("st.ok.sub", lastScan.map { L.clock($0) } ?? "–")
         case .syncing:
             var s = [L.t("left.size", L.size(d.remaining + u.remaining))]
-            if d.speed > 0 { s.append("↓ " + L.speed(d.speed)) }
-            if u.speed > 0 { s.append("↑ " + L.speed(u.speed)) }
+            if d.speed == 0 || u.speed == 0, d.speed + u.speed > 0 { s.append(L.speed(d.speed + u.speed)) } // both: see the line above the list
             if d.speed + u.speed > 1 { s.append(L.t("left.time", L.eta(max(d.eta, u.eta)))) }
             return s.joined(separator: " · ")
         }

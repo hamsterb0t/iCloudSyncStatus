@@ -52,7 +52,7 @@ enum Demo {
         shot(SettingsView(model: m), dir + "/mac-settings" + tag + ".png")
     }
     static func shot<V: View>(_ v: V, _ file: String) {
-        let h = NSHostingView(rootView: v), w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 640), styleMask: [.borderless], backing: .buffered, defer: false)
+        let h = NSHostingView(rootView: v.environment(\.controlActiveState, .key)), w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 640), styleMask: [.borderless], backing: .buffered, defer: false)
         w.contentView = h; w.setContentSize(h.fittingSize); w.appearance = NSApp.appearance; w.orderFront(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         // Twice the size, also on a machine without a Retina screen

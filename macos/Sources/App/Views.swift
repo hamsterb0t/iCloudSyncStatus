@@ -155,7 +155,7 @@ struct Flyout: View {
                 Text(L.t(!s.scanned ? "scan.running" : model.query.isEmpty ? empty : "empty.search"))
             }.foregroundColor(.secondary)
         } else {
-            ScrollView { LazyVStack(spacing: 0) { ForEach(Array(l.enumerated()), id: \.offset) { row($0.element) } }.padding(.vertical, 4) }.id(model.tab)
+            ScrollView(showsIndicators: !model.demo) { LazyVStack(spacing: 0) { ForEach(Array(l.enumerated()), id: \.offset) { row($0.element) } }.padding(.vertical, 4) }.id(model.tab)
         }
     }
 
