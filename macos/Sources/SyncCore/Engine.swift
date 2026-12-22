@@ -2,6 +2,8 @@
 import CoreServices
 import Foundation
 
+private var links: [Engine.Link] = [] // one per started event stream, a few bytes each
+
 public final class Engine {
     struct Rec { var path: String, parent: String, e: Entry, s: ItemStatus, since: Date }
     struct Dir { var path: String, parent: String, ino: UInt64 }
@@ -274,14 +276,19 @@ public final class Engine {
         return s
     }
 
+    deinit { closeStream() }
+
     // MARK: file events
+
+    final class Link { weak var engine: Engine?; init(engine: Engine) { self.engine = engine } }
 
     func openStream(_ paths: [String]) {
         if paths == streamRoots && stream != nil { return }
         closeStream(); streamRoots = paths
-        var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        let link = Link(engine: self); links.append(link) // an event may still be on its way when the engine is gone
+        var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(link).toOpaque(), retain: nil, release: nil, copyDescription: nil)
         let cb: FSEventStreamCallback = { _, info, n, paths, flags, _ in
-            let me = Unmanaged<Engine>.fromOpaque(info!).takeUnretainedValue()
+            guard let me = Unmanaged<Link>.fromOpaque(info!).takeUnretainedValue().engine else { return }
             let list = unsafeBitCast(paths, to: NSArray.self) as! [String]
             for i in 0..<n {
                 if flags[i] & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged) != 0 { me.wantFull = true }

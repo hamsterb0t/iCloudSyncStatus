@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: swift test --package-path macos
+      - run: swift test --package-path macos 2>&1
       - run: macos/build.sh
       - name: Pictures with invented files
         run: |
