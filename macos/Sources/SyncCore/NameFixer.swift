@@ -101,7 +101,6 @@ extension Engine {
         let give = DispatchWorkItem { c.cancel() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: give)
         c.coordinate(writingItemAt: a, options: .forMoving, error: &problem) { _ in
-            c.item(at: a, willMoveTo: b)
             err = FS.respell(from, to: to)
             if err == 0 { c.item(at: a, didMoveTo: b) }
         }

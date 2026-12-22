@@ -24,7 +24,7 @@ public enum Names {
             seg.append(contentsOf: u[start..<i])
             let old = String(seg)
             if i - start > 1 {
-                let new = old.precomposedStringWithCanonicalMapping
+                let new = old.decomposedStringWithCanonicalMapping.precomposedStringWithCanonicalMapping // in one step, Foundation misses half-joined syllables
                 if new.utf16.count < old.utf16.count { out.append(contentsOf: new.unicodeScalars); continue }
             }
             out.append(contentsOf: seg)
