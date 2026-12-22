@@ -17,6 +17,7 @@ final class Model: ObservableObject {
     @Published var theme = UserDefaults.standard.string(forKey: "theme") ?? "system" { didSet { save("theme", theme); applyTheme() } }
     @Published var notify = UserDefaults.standard.object(forKey: "notify") as? Bool ?? true { didSet { save("notify", notify) } }
     @Published var autoFix = UserDefaults.standard.bool(forKey: "fixNames") { didSet { save("fixNames", autoFix); engine?.setAutoFix(autoFix) } }
+    @Published var hideNames = UserDefaults.standard.bool(forKey: "hideNames") { didSet { save("hideNames", hideNames) } }
     @Published var atLogin = SMAppService.mainApp.status == .enabled
     let engine: Engine?, demo: Bool
     var openSettings: () -> Void = {}
@@ -27,6 +28,8 @@ final class Model: ObservableObject {
 
     func setLogin(_ on: Bool) {
         if demo { return }
+        // macOS runs a downloaded app from a temporary place until it has been moved: that path is gone after a restart
+        if on && Bundle.main.bundlePath.contains("/AppTranslocation/") { info(L.t("set.startup"), L.t("set.moveApp")); atLogin = false; return }
         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { info(L.t("set.startup"), error.localizedDescription) }
         atLogin = SMAppService.mainApp.status == .enabled
         if on && SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
@@ -77,8 +80,8 @@ final class Model: ObservableObject {
     func askFixNames() {
         guard let e = engine, !snap.nameIssues.isEmpty else { return }
         let names = snap.nameIssues, shown = names.prefix(8).map { "• " + FS.name($0) }.joined(separator: "\n") + (names.count > 8 ? "\n…" : "")
-        let box = NSButton(checkboxWithTitle: L.t("names.auto"), target: nil, action: nil); box.state = .on
-        guard ask(L.t("names.title"), L.n("names.ask", names.count) + "\n\n" + shown + "\n\n" + L.t("names.safety"), L.t("names.fix"), box) else { return }
+        let box = NSButton(checkboxWithTitle: L.t("names.auto"), target: nil, action: nil); box.state = autoFix ? .on : .off
+        guard ask(L.t("names.title"), L.n("names.ask", min(names.count, Engine.batch)) + "\n\n" + shown + "\n\n" + L.t("names.mac") + "\n\n" + L.t("names.safety"), L.t("names.fix"), box) else { return }
         autoFix = box.state == .on
         e.fixNames { ok, wait, no in
             var s = [L.n("names.done", ok)]

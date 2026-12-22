@@ -144,6 +144,22 @@ final class SyncCoreTests: XCTestCase {
         e.q.sync { e.setLive([p: Transfers.Live(fraction: 0, speed: 0, upload: false, size: 1001)]) }; XCTAssertTrue(e.step().pending.isEmpty, "a finished download is not listed"); e.stop()
     }
 
+    func testNameListFollowsChanges() {
+        let e = engine(); e.q.sync {
+            e.nameIssues = ["/b": false, "/a": false, "/c": true]; XCTAssertEqual(e.openNames(), ["/a", "/b", "/c"])
+            e.nameBlocked["/b"] = "name.taken"; XCTAssertEqual(e.openNames(), ["/a", "/c"]); e.nameIssues["/a"] = nil; XCTAssertEqual(e.openNames(), ["/c"])
+            e.nameBlocked = [:]; XCTAssertEqual(e.openNames(), ["/b", "/c"])
+        }; e.stop()
+    }
+
+    func testIdleIsCheapWithManySplitNames() {
+        let e = engine(); e.q.sync {
+            for i in 0..<20_000 { e.nameIssues[(root + "/폴더/파일 이름 \(i).txt").decomposedStringWithCanonicalMapping] = false }
+            _ = e.snapshot(); let t = Date(); for _ in 0..<10 { _ = e.snapshot() }
+            XCTAssertLessThan(Date().timeIntervalSince(t), 0.2)
+        }; e.stop()
+    }
+
     func testPackageChanges() {
         mkdir(root + "/song.logicx", 0o755); mkdir(root + "/song.logicx/Media", 0o755); put(root + "/song.logicx/Media/1.wav"); let e = engine(); XCTAssertEqual(e.step().localCount, 1)
         cloud[root + "/song.logicx"] = ItemStatus(uploaded: false); XCTAssertEqual(e.step(full: true).pending.count, 1); cloud[root + "/song.logicx"] = nil; _ = e.step()

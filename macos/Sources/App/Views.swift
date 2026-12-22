@@ -39,7 +39,7 @@ struct Flyout: View {
         VStack(spacing: 0) {
             header
             status.padding(.horizontal, 12)
-            if !s.nameIssues.isEmpty && !s.autoFix { banner.padding(.horizontal, 12).padding(.top, 6) }
+            if !s.nameIssues.isEmpty && !s.autoFix && (!model.hideNames || model.demo) { banner.padding(.horizontal, 12).padding(.top, 6) }
             tabs
             Divider()
             search.padding(.horizontal, 12).padding(.vertical, 8)
@@ -99,8 +99,9 @@ struct Flyout: View {
             Text(L.n("names.banner", s.nameIssues.count)).lineLimit(1)
             Spacer()
             LinkButton(title: s.namesBusy ? L.t("fixing") : L.t("names.fix")) { model.askFixNames() }.disabled(s.namesBusy)
+            Button { model.hideNames = true } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary) }.buttonStyle(.plain)
         }
-        .padding(.horizontal, 12).frame(height: 36).modifier(Card(border: .accentColor)).help(L.t("names.tip"))
+        .padding(.horizontal, 12).frame(height: 36).modifier(Card(border: .accentColor)).help(L.t("names.tip") + " " + L.t("names.mac"))
     }
 
     var tabs: some View {

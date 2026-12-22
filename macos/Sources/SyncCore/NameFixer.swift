@@ -31,18 +31,21 @@ extension Engine {
     }
 
     func nameTick(_ now: Date) {
-        if !autoFix || namesBusy || now < nextNameFix || !nameIssues.keys.contains(where: { nameBlocked[$0] == nil }) { return }
+        if !autoFix || namesBusy || now < nextNameFix || openNames().isEmpty { return }
         nextNameFix = now.addingTimeInterval(30)
         fixNames(nil)
     }
 
-    /// Repairs all known names in the background. done(fixed, waiting, blocked) on the main thread
+    /// One run takes this many names: each waits for iCloud, and undo covers a whole run
+    public static let batch = 500
+
+    /// Repairs the known names in the background, deepest first. done(fixed, waiting, blocked) on the main thread
     public func fixNames(_ done: ((Int, Int, Int) -> Void)?) {
         q.async {
             if self.namesBusy { return }
             self.namesBusy = true
             let run = Date()
-            let list = self.nameIssues.sorted { ($0.key.filter { $0 == "/" }.count, $1.value ? 1 : 0, $0.key) > ($1.key.filter { $0 == "/" }.count, $0.value ? 1 : 0, $1.key) }.map { ($0.key, $0.value) }
+            let list = self.nameIssues.sorted { ($0.key.filter { $0 == "/" }.count, $1.value ? 1 : 0, $0.key) > ($1.key.filter { $0 == "/" }.count, $0.value ? 1 : 0, $1.key) }.filter { self.nameBlocked[$0.key] == nil || self.nameIssues.count <= Engine.batch }.prefix(Engine.batch).map { ($0.key, $0.value) }
             self.publish()
             self.fixNext(list, 0, run, (0, 0, 0)) { r in
                 self.namesBusy = false; self.publish()

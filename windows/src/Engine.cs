@@ -409,7 +409,7 @@ namespace ICloudSyncStatus
                 Dictionary<string, List<string>> trash = ReadTrash();
                 List<string> free = new List<string>(); // the name that was in the way is gone
                 lock (gate) free.AddRange(nameBlocked.Where(kv => kv.Value == "name.taken").Select(kv => kv.Key));
-                free.RemoveAll(k => !broken.Any(b => b.Key == k && b.Value) && Exists(new NameIssue { Path = k }.Fixed)); // folders can be merged, so they are always tried again
+                free.RemoveAll(k => { string t = new NameIssue { Path = k }.Fixed; return Exists(t) && !Began(k, t); }); // a folder that is half moved is always tried again
 
                 lock (gate)
                 {

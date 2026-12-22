@@ -26,7 +26,15 @@ public final class Engine {
     var hiddenProblems: Set<String>?, hiddenStale: Set<String>?
     var net: [String: (UInt32, UInt32)] = [:], netAt = Date(), netDown = 0.0, netUp = 0.0
     // name repair
-    var nameIssues: [String: Bool] = [:], nameBlocked: [String: String] = [:], history: [NameFix] = [], nextNameFix = Date.distantPast, autoFix = false, namesBusy = false, ownRenames: [String: Date] = [:]
+    var nameIssues: [String: Bool] = [:] { didSet { nameList = nil } }, nameBlocked: [String: String] = [:] { didSet { nameList = nil } }
+    /// Sorted once per change: a Mac can hold tens of thousands of split names, and Swift compares those slowly
+    private var nameList: [String]?
+    func openNames() -> [String] {
+        if let l = nameList { return l }
+        let l = nameIssues.keys.filter { nameBlocked.isEmpty || nameBlocked[$0] == nil }.map { ($0, Array($0.utf8)) }.sorted { $0.1.lexicographicallyPrecedes($1.1) }.map(\.0)
+        nameList = l; return l
+    }
+    var history: [NameFix] = [], nextNameFix = Date.distantPast, autoFix = false, namesBusy = false, ownRenames: [String: Date] = [:]
     public var settleSeconds = 10.0, confirmSeconds = 60.0
     // Readable at once from every thread, so that a long scan ends when the app quits
     private let stopFlag = OSAllocatedUnfairLock(initialState: false)
@@ -290,14 +298,14 @@ public final class Engine {
         var s = Snapshot(); let now = Date()
         s.root = root; s.activities = activities; s.rootExists = exists; s.access = access; s.scanned = scanned; s.scanning = scanning; s.lastScan = lastScan
         s.netDown = netDown; s.netUp = netUp; s.autoFix = autoFix; s.namesBusy = namesBusy; s.undoable = undoable
-        s.nameIssues = nameIssues.keys.filter { nameBlocked[$0] == nil }.sorted()
+        s.nameIssues = openNames()
         var problems: [Problem] = nameBlocked.map { Problem(path: $0.key, reason: $0.value, why: "why.name") }
         for r in files.values {
             if r.s.inCloudOnly { s.cloudOnly += 1 } else { s.localCount += 1; s.localBytes += r.e.size }
             if let e = r.s.error { problems.append(Problem(path: r.path, reason: e, why: "why.other")) }
-            var l = live[r.path]
+            var l = live.isEmpty ? nil : live[r.path] // looking up a split name is slow
             if l?.upload == false && r.s.settled && !r.s.inCloudOnly { l = nil } // already here
-            if l == nil, Engine.isPending(r), let h = held[r.path], h.live.upload == !r.s.downloading { // the last bytes are on their way: do not start again at zero
+            if l == nil, !held.isEmpty, Engine.isPending(r), let h = held[r.path], h.live.upload == !r.s.downloading { // the last bytes are on their way: do not start again at zero
                 l = h.live; if now.timeIntervalSince(h.at) > 3 { l!.speed = 0 }
             }
             if Engine.isPending(r) || l != nil {

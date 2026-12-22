@@ -173,6 +173,8 @@ namespace ICloudSyncStatus
             return isDir || Math.Abs((DateTime.UtcNow.Ticks - r.Mtime) / TimeSpan.TicksPerSecond) >= NameStuckSeconds;
         }
 
+        bool Began(string from, string to) { lock (gate) return nameHistory.Any(f => f.From == from && f.To == to && (DateTime.Now - f.Run).TotalHours < 24); }
+
         NameCheck CheckName(NameIssue n, DateTime run, out string reason, out bool stuck)
         {
             reason = null; stuck = false;
@@ -182,8 +184,8 @@ namespace ICloudSyncStatus
             for (string p = Util.SafeParent(n.Path); p.Length > Root.Length && Util.Under(p, Root); p = Util.SafeParent(p))
             { FileRec q; bool pd; if (Names.Broken(Util.SafeName(p)) && Cf.Stat(p, out q, out pd) && Util.NotInSync(q)) return NameCheck.WithFolder; }
             string target = n.Fixed;
-            // (iCloud itself often puts an empty folder with the joined name next to a split one: those two are merged)
-            if (Cf.Stat(target, out x, out d) && !(n.IsDir && d && Util.NotInSync(r))) { reason = "name.taken"; return NameCheck.Blocked; }
+            // Two folders are never merged: iCloud mixes up their contents. Only a move that this app began goes on
+            if (Cf.Stat(target, out x, out d) && !(n.IsDir && d && Util.NotInSync(r) && Began(n.Path, target))) { reason = "name.taken"; return NameCheck.Blocked; }
             lock (gate)
             {
                 // iCloud put the split name back twice: stop, so that the two sides never fight over it
@@ -277,7 +279,7 @@ namespace ICloudSyncStatus
                     nameFixedPaths[m.Value] = run; nameIssues.Remove(m.Key); nameBlocked.Remove(m.Key);
                 }
                 if (all) foreach (string k in nameIssues.Keys.Where(k => Util.Under(k, from)).ToList()) { nameIssues.Remove(k); nameBlocked.Remove(k); }
-                else { if (f != null) nameHistory.Remove(f); if (taken) nameBlocked[from] = "name.taken"; }
+                else { if (f != null && moved.Count == 0 && !Exists(to)) nameHistory.Remove(f); /* otherwise it goes on later */ if (taken) nameBlocked[from] = "name.taken"; }
                 statsDirty = true; version++;
             }
             if (!all && f != null) SaveNameHistory();
