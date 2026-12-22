@@ -194,6 +194,8 @@ namespace ICloudSyncStatus
             if (CloudOnly(r.Attr) || (r.Attr & 0x10) != 0) return false;
             return NotInSync(r);
         }
+        // A path over the Windows limit is only a problem while iCloud has not synced the file
+        public static bool TooLong(string path, FileRec r) { return path.Length >= 260 && (r.Cf == Cf.INVALID || NotInSync(r)); }
         public static bool NotInSync(FileRec r) { return r.Cf != Cf.INVALID && ((r.Cf & Cf.PLACEHOLDER) == 0 || (r.Cf & Cf.IN_SYNC) == 0); }
 
         public static string FormatSpeed(double bps) { return bps <= 0 ? "" : FormatSize((long)bps) + "/s"; }

@@ -391,7 +391,7 @@ namespace ICloudSyncStatus
                                 }
                                 if (Ignored(full)) return;
                                 nf[full] = Cf.Rec(ref w);
-                                if (full.Length >= 260)
+                                if (Util.TooLong(full, nf[full]))
                                 {
                                     errs.Add(new SyncError
                                     {

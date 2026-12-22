@@ -168,6 +168,8 @@ namespace ICloudSyncStatus
             string deep = d; while (deep.Length < 300) deep += "\\" + new string('d', 40);
             string lp = Put(deep + "\\" + D("긴 경로") + ".txt", "L"); Eq(Native.RenameExclusive(lp, deep + "\\긴 경로.txt"), 0, "long path"); Is(File.Exists(Native.Lp(deep + "\\긴 경로.txt")), "long exists");
             Engine e = Eng(d, "data-rename"); e.Start(); Snapshot s = Scan(e); Eq(s.Errors.Count(x => x.Kind == ErrKind.PathTooLong), 1, "long file found below long folders"); e.Stop();
+            string l260 = new string('x', 260); FileRec done = new FileRec { Cf = Cf.PLACEHOLDER | Cf.IN_SYNC }, wait = new FileRec { Cf = Cf.PLACEHOLDER }, unknown = new FileRec { Cf = Cf.INVALID };
+            Is(!Util.TooLong(l260, done), "a synced long path is no problem"); Is(Util.TooLong(l260, wait), "an unsynced long path is"); Is(Util.TooLong(l260, unknown), "unknown state is reported"); Is(!Util.TooLong(l260.Substring(1), wait), "259 characters are fine");
         }
 
         static void Log()
