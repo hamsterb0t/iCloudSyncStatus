@@ -238,7 +238,9 @@ namespace ICloudSyncStatus
             int netW = net == "" ? 0 : Wide(g, net, fSmall) + S(8);
             if (net != "") { Rectangle nr = new Rectangle(inf.Right - netW, inf.Y, netW, inf.Height); Hit("net", nr); Txt(g, net, fSmall, nr, th.Sub, TextFormatFlags.Right); }
             string foot = !snap.Scanned ? (snap.Scanning ? L.T("scan.running") : "") : L.T("totals", snap.LocalCount.ToString("N0", L.Culture), Util.FormatSize(snap.LocalBytes), snap.CloudOnlyCount.ToString("N0", L.Culture));
-            Txt(g, foot, fSmall, new Rectangle(inf.X, inf.Y, inf.Width - netW - S(6), inf.Height), th.Sub, 0);
+            int footW = inf.Width - netW - S(6), part = foot.IndexOf("  ", StringComparison.Ordinal);
+            if (part > 0 && Wide(g, foot, fSmall) + S(8) > footW) foot = foot.Substring(0, part); // no room: only what is on this PC
+            Txt(g, foot, fSmall, new Rectangle(inf.X, inf.Y, footW, inf.Height), th.Sub, 0);
 
             // footer buttons
             int fy = H - S(FooterH); using (Pen pn = new Pen(th.Sep)) g.DrawLine(pn, 0, fy, W, fy);

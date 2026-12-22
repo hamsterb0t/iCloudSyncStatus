@@ -21,12 +21,17 @@ jobs:
         shell: powershell
       - uses: actions/upload-artifact@v7
         with: { name: windows, path: dist/iCloudSyncStatus.exe }
+  mac-tests:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path macos 2>&1
   mac:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: swift test --package-path macos 2>&1
       - run: macos/build.sh
       - name: Run the real app
         run: macos/Tests/app.sh
@@ -41,7 +46,7 @@ jobs:
         with: { name: mac-pictures, path: dist/pictures }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, mac]
+    needs: [windows, mac, mac-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: write

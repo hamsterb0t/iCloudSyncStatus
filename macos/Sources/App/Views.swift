@@ -159,9 +159,10 @@ struct Flyout: View {
         }
     }
 
+    var sums: String { s.scanned ? L.t("totals", L.num(s.localCount), L.size(s.localBytes), L.num(s.cloudOnly)) : s.scanning ? L.t("scan.running") : "" }
     var totals: some View {
         HStack {
-            Text(s.scanned ? L.t("totals", L.num(s.localCount), L.size(s.localBytes), L.num(s.cloudOnly)) : s.scanning ? L.t("scan.running") : "").truncationMode(.tail)
+            ViewThatFits(in: .horizontal) { Text(sums); Text(sums.components(separatedBy: "  ")[0]) } // no room: only what is on this Mac
             Spacer(minLength: 6)
             if s.netDown + s.netUp > 1000 { Text("↓ \(L.speed(s.netDown))  ↑ \(L.speed(s.netUp))").monospacedDigit().help(L.t("net.tip")).fixedSize() }
         }.font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1).padding(.horizontal, 14).frame(height: 25)
