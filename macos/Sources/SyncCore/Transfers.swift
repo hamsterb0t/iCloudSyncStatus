@@ -19,14 +19,20 @@ public final class Transfers { // main thread only
         }
     }
 
+    // Depending on how it was published, a value is in the property or only in userInfo
+    static func url(_ p: Progress) -> URL? { p.fileURL ?? p.userInfo[.fileURLKey] as? URL }
+    static func kind(_ p: Progress) -> Progress.FileOperationKind? {
+        p.fileOperationKind ?? p.userInfo[.fileOperationKindKey] as? Progress.FileOperationKind ?? (p.userInfo[.fileOperationKindKey] as? String).map { Progress.FileOperationKind(rawValue: $0) }
+    }
+
     /// For --log
-    public var raw: String { items.values.map { "\($0.folder) <- \($0.progress.fileURL?.path ?? "?") \($0.progress.fileOperationKind?.rawValue ?? "?") \($0.progress.completedUnitCount)/\($0.progress.totalUnitCount)" }.joined(separator: ", ") }
+    public var raw: String { items.values.map { "\($0.folder) <- \(Transfers.url($0.progress)?.path ?? "?") \(Transfers.kind($0.progress)?.rawValue ?? "?") \($0.progress.userInfo.keys.map(\.rawValue)) \($0.progress.completedUnitCount)/\($0.progress.totalUnitCount)" }.joined(separator: ", ") }
 
     public func read(_ now: Date = Date()) -> [String: Live] {
         var out: [String: Live] = [:]
         for i in items.values {
             let p = i.progress
-            guard !p.isFinished, !p.isCancelled, let u = p.fileURL, let kind = p.fileOperationKind, kind == .uploading || kind == .downloading else { continue }
+            guard !p.isFinished, !p.isCancelled, let u = Transfers.url(p), let kind = Transfers.kind(p), kind == .uploading || kind == .downloading else { continue }
             // macOS may spell the way to the folder differently (/var, /private/var), so the folder is taken as it was asked for
             let path = u.lastPathComponent == FS.name(i.folder) ? i.folder : i.folder + "/" + u.lastPathComponent
             let bytes = p.kind == .file && p.totalUnitCount > 0
