@@ -123,6 +123,7 @@
   "repair.notOnServer": "{0} kann nicht vom Server geladen werden",
   "repair.backupFailed": "{0} konnte nicht gesichert werden ({1})",
   "repair.noSpace": "Nicht genügend freier Speicherplatz ({0} erforderlich)",
+  "repair.noAnswer": "iCloud Drive antwortet nicht. Starte es neu und versuche es noch einmal.",
   "repair.untouched": "{0} wurde nicht geändert: {1}",
   "repair.renamed": "{0} wurde als {1} zurückgelegt, da der Name belegt war",
   "repair.leftAt": "{0} konnte nicht zurückgelegt werden. Die Datei befindet sich unter {1} ({2})",

@@ -123,6 +123,7 @@
   "repair.notOnServer": "Impossibile scaricare {0} dal server",
   "repair.backupFailed": "Impossibile eseguire il backup di {0} ({1})",
   "repair.noSpace": "Spazio libero su disco insufficiente (servono {0})",
+  "repair.noAnswer": "iCloud Drive non risponde. Riavvialo e riprova.",
   "repair.untouched": "{0} è stato lasciato invariato: {1}",
   "repair.renamed": "{0} è stato rimesso come {1}, perché il nome era già in uso",
   "repair.leftAt": "Impossibile rimettere {0} al suo posto. Il file si trova in {1} ({2})",

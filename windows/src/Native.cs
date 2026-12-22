@@ -59,6 +59,24 @@ namespace ICloudSyncStatus
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, IntPtr buf, int size);
 
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint id);
+        [DllImport("kernel32.dll")] static extern bool CancelSynchronousIo(IntPtr thread);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+        // Windows asks iCloud before it moves an item. While iCloud is busy with its own errors it does not answer, and the
+        // call hangs for minutes. Gives up earlier; the item then stays where it is. Returns false in that case
+        public static bool Limit(int seconds, Action io)
+        {
+            object lk = new object(); bool over = false, cancelled = false; IntPtr th = OpenThread(1 /* TERMINATE, needed to cancel */, false, GetCurrentThreadId());
+            using (new System.Threading.Timer(delegate { lock (lk) if (!over && CancelSynchronousIo(th)) cancelled = true; }, null, seconds * 1000, 1000))
+            {
+                try { io(); return true; }
+                catch (Exception) { lock (lk) if (cancelled) return false; throw; }
+                finally { lock (lk) { over = true; if (th != IntPtr.Zero) CloseHandle(th); } }
+            }
+        }
+
         // Rename without ever replacing an existing item, and only if nobody has it open.
         // Cloud-only files are not downloaded. Returns a Win32 error code (0 = ok).
         public static int RenameExclusive(string from, string to)
@@ -76,7 +94,8 @@ namespace ICloudSyncStatus
                     for (int i = 0; i < size; i++) Marshal.WriteByte(buf, i, 0);
                     Marshal.WriteInt32(buf, off - 4, name.Length);
                     Marshal.Copy(name, 0, new IntPtr(buf.ToInt64() + off), name.Length);
-                    return SetFileInformationByHandle(h, 3, buf, size) ? 0 : Marshal.GetLastWin32Error();
+                    int err = 0; Limit(20, delegate { if (!SetFileInformationByHandle(h, 3, buf, size)) err = Marshal.GetLastWin32Error(); });
+                    return err;
                 }
                 finally { Marshal.FreeHGlobal(buf); }
             }

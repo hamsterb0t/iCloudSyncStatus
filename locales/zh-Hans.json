@@ -111,6 +111,7 @@
   "repair.notOnServer": "无法从服务器下载 {0}",
   "repair.backupFailed": "无法备份 {0}（{1}）",
   "repair.noSpace": "磁盘可用空间不足（需要 {0}）",
+  "repair.noAnswer": "iCloud 云盘没有响应。请重新启动后再试。",
   "repair.untouched": "{0} 未作更改：{1}",
   "repair.renamed": "由于名称已被占用，{0} 已以 {1} 放回",
   "repair.leftAt": "无法放回 {0}。文件位于 {1}（{2}）",

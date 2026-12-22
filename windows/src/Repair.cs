@@ -68,7 +68,7 @@ namespace ICloudSyncStatus
         static void Move(string from, string to)
         {
             Directory.CreateDirectory(Native.Lp(Util.SafeParent(to)));
-            if (IsDir(from)) Directory.Move(Native.Full(from), Native.Full(to)); else File.Move(Native.Full(from), Native.Full(to));
+            if (!Native.Limit(60, delegate { if (IsDir(from)) Directory.Move(Native.Full(from), Native.Full(to)); else File.Move(Native.Full(from), Native.Full(to)); })) throw new IOException(L.T("repair.noAnswer"));
         }
 
         // Moving must be a rename, never a copy: staging has to be on the volume of iCloud Drive

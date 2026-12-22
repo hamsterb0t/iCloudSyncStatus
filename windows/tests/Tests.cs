@@ -96,7 +96,7 @@ namespace ICloudSyncStatus
             Cf.Expose(); L.Use("en"); tmp = Path.Combine(Path.GetTempPath(), "iCloudSyncStatus-tests-" + Process.GetCurrentProcess().Id); Directory.CreateDirectory(tmp);
             foreach (KeyValuePair<string, Action> t in new Dictionary<string, Action> {
                 { "compose", Compose }, { "locales", Locales }, { "util", Utils }, { "rename", Rename }, { "log", Log }, { "folder", OtherFolder },
-                { "watch", Watch }, { "names", NamesInCloud }, { "reupload", Reupload }, { "recover", Recover }, { "trash", Trash }, { "race", Race }, { "download", Download }, { "ui", Ui } })
+                { "watch", Watch }, { "names", NamesInCloud }, { "reupload", Reupload }, { "recover", Recover }, { "trash", Trash }, { "race", Race }, { "hang", Hang }, { "download", Download }, { "ui", Ui } })
             {
                 if (a.Length > 0 && !a.Contains(t.Key)) continue;
                 Stopwatch w = Stopwatch.StartNew(); int f0 = failed;
@@ -208,6 +208,17 @@ namespace ICloudSyncStatus
             Is(Until(() => has(Kind.AddedLocal, "new.txt"), 8), "added"); Is(Until(() => has(Kind.Renamed, "renamed.txt"), 4), "renamed"); Is(Until(() => has(Kind.Modified, "doc.docx"), 4), "saving is an edit"); Is(Until(() => has(Kind.AddedLocal, "inner.txt"), 9), "folder moved in");
             File.Delete(r + "\\new.txt"); Is(Until(() => has(Kind.Deleted, "new.txt"), 6), "deleted");
             Is(!e.GetSnapshot().Activities.Any(x => x.Path.Contains("\\.git\\") || x.Path.EndsWith(".tmp")), "no noise"); int count = e.GetSnapshot().LocalCount; Eq(Scan(e).LocalCount, count, "events and scan agree"); e.Stop();
+        }
+
+        static void Hang()
+        {
+            using (System.IO.Pipes.AnonymousPipeServerStream p = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In))
+            using (System.IO.Pipes.AnonymousPipeClientStream c = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.Out, p.ClientSafePipeHandle))
+            {
+                DateTime t = DateTime.Now; Is(!Native.Limit(1, delegate { p.Read(new byte[1], 0, 1); }), "a call that hangs is given up"); Is((DateTime.Now - t).TotalSeconds < 5, "in time");
+                c.WriteByte(7); byte[] b = new byte[1]; Is(Native.Limit(1, delegate { p.Read(b, 0, 1); }) && b[0] == 7, "a normal call works");
+                bool threw = false; try { Native.Limit(1, delegate { throw new IOException("x"); }); } catch (IOException) { threw = true; } Is(threw, "other errors get through");
+            }
         }
 
         static void Download()

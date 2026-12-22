@@ -111,6 +111,7 @@
   "repair.notOnServer": "{0}: 서버에서 받을 수 없음",
   "repair.backupFailed": "{0}: 백업하지 못함 ({1})",
   "repair.noSpace": "디스크 여유 공간이 부족함 ({0} 필요)",
+  "repair.noAnswer": "iCloud Drive가 응답하지 않습니다. 다시 시작한 뒤 시도해 주세요.",
   "repair.untouched": "{0}: 건드리지 않았습니다 ({1})",
   "repair.renamed": "{0}: 같은 이름이 있어서 {1}(으)로 넣었습니다",
   "repair.leftAt": "{0}: 다시 넣지 못했습니다. 파일은 {1} 에 있습니다 ({2})",
