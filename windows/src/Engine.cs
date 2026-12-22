@@ -341,6 +341,7 @@ namespace ICloudSyncStatus
             if (Ignored(path)) return;
             lock (gate)
             {
+                if ((kind == Kind.Deleted || kind == Kind.AddedLocal || kind == Kind.AddedCloud || kind == Kind.Renamed) && moving.Any(m => time < m.Value && Util.Under(path, m.Key))) return; // our own moves
                 // one line per file and minute: the newest wins
                 for (int i = 0; i < Math.Min(activities.Count, 40); i++)
                 {
@@ -407,7 +408,7 @@ namespace ICloudSyncStatus
                 Dictionary<string, List<string>> trash = ReadTrash();
                 List<string> free = new List<string>(); // the name that was in the way is gone
                 lock (gate) free.AddRange(nameBlocked.Where(kv => kv.Value == "name.taken").Select(kv => kv.Key));
-                free.RemoveAll(k => Exists(new NameIssue { Path = k }.Fixed));
+                free.RemoveAll(k => !broken.Any(b => b.Key == k && b.Value) && Exists(new NameIssue { Path = k }.Fixed)); // folders can be merged, so they are always tried again
 
                 lock (gate)
                 {

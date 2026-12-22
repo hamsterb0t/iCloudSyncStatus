@@ -60,6 +60,8 @@ namespace ICloudSyncStatus
             return false;
         }
 
+        public static bool IsPackage(string name) { return Packages.Any(p => name.EndsWith(p, StringComparison.OrdinalIgnoreCase)); }
+
         // Files before the folders that contain them
         public static IEnumerable<NameIssue> Order(IEnumerable<NameIssue> l)
         {
@@ -158,7 +160,7 @@ namespace ICloudSyncStatus
             return true;
         }
 
-        enum NameCheck { Go, Wait, Blocked, Gone }
+        enum NameCheck { Go, Wait, Blocked, Gone, WithFolder }
 
         // iCloud for Windows looks for every item under its joined name. It does not find a file or folder that is stored with
         // split letters, so it can neither upload it nor mark it as done: waiting for iCloud would take forever, and the
@@ -176,8 +178,12 @@ namespace ICloudSyncStatus
             reason = null; stuck = false;
             FileRec r, x; bool d;
             if (!Cf.Stat(n.Path, out r, out d) || d != n.IsDir) return NameCheck.Gone;
+            // Inside a folder that is stuck because of its own name: moves together with it
+            for (string p = Util.SafeParent(n.Path); p.Length > Root.Length && Util.Under(p, Root); p = Util.SafeParent(p))
+            { FileRec q; bool pd; if (Names.Broken(Util.SafeName(p)) && Cf.Stat(p, out q, out pd) && Util.NotInSync(q)) return NameCheck.WithFolder; }
             string target = n.Fixed;
-            if (Cf.Stat(target, out x, out d)) { reason = "name.taken"; return NameCheck.Blocked; }
+            // (iCloud itself often puts an empty folder with the joined name next to a split one: those two are merged)
+            if (Cf.Stat(target, out x, out d) && !(n.IsDir && d && Util.NotInSync(r))) { reason = "name.taken"; return NameCheck.Blocked; }
             lock (gate)
             {
                 // iCloud put the split name back twice: stop, so that the two sides never fight over it
@@ -191,7 +197,7 @@ namespace ICloudSyncStatus
                     // Nothing inside can be uploaded either, but a file that was saved just now is left in peace
                     foreach (KeyValuePair<string, FileRec> kv in files)
                         if (Util.UploadPending(kv.Value) && Util.Under(kv.Key, n.Path)) { if (!NameStuck(n.Path, r, true) || Math.Abs((DateTime.UtcNow.Ticks - kv.Value.Mtime) / TimeSpan.TicksPerSecond) < NameStuckSeconds) return NameCheck.Wait; stuck = true; }
-                    foreach (string k in nameIssues.Keys) if (k != n.Path && Util.Under(k, n.Path) && !nameBlocked.ContainsKey(k)) return NameCheck.Wait; // inside first
+                    if (!stuck) foreach (string k in nameIssues.Keys) if (k != n.Path && Util.Under(k, n.Path) && !nameBlocked.ContainsKey(k)) return NameCheck.Wait; // inside first
                 }
             }
             return NameCheck.Go;
@@ -208,12 +214,14 @@ namespace ICloudSyncStatus
                 if (stopping || fixStatus != null || !(running || AssumeRunning)) { wait += list.Count - i; break; }
                 NameIssue n = list[i]; string reason; bool stuck;
                 NameCheck c = CheckName(n, run, out reason, out stuck);
+                if (c == NameCheck.WithFolder) continue;
                 if (c == NameCheck.Gone) { lock (gate) { nameIssues.Remove(n.Path); nameBlocked.Remove(n.Path); version++; } continue; }
                 if (c == NameCheck.Blocked) { blocked++; lock (gate) { nameBlocked[n.Path] = reason; version++; } continue; }
                 lock (gate) nameBlocked.Remove(n.Path);
                 if (c == NameCheck.Wait) { wait++; continue; }
 
                 string target = n.Fixed;
+                if (stuck && n.IsDir) { int moved = FixStuckFolder(n.Path, target, run); if (moved > 0) ok += moved; else if (moved < 0) blocked++; else wait++; continue; }
                 // Recorded before the rename, so the loop guard also holds if the app is closed right here
                 Fix f = new Fix { Run = run, From = n.Path, To = target };
                 lock (gate) nameHistory.Add(f);
@@ -248,6 +256,54 @@ namespace ICloudSyncStatus
                 if (!Confirm(target)) { nextNameFix = DateTime.Now.AddMinutes(10); wait += list.Count - i - 1; break; }
             }
             return new[] { ok, wait, blocked };
+        }
+
+        // Renaming a folder that iCloud lost track of makes it a new folder, and iCloud then refuses the files inside, which
+        // still belong to the old one. Moved one by one into a folder with the joined name they are taken at once.
+        // Returns the number of repaired names, 0: try again later, -1: a file of the same name is in the way
+        readonly List<KeyValuePair<string, DateTime>> moving = new List<KeyValuePair<string, DateTime>>();
+        int FixStuckFolder(string from, string to, DateTime run)
+        {
+            lock (gate) { moving.RemoveAll(m => m.Value < DateTime.Now); foreach (string p in new[] { from, to }) moving.Add(new KeyValuePair<string, DateTime>(p, DateTime.Now.AddMinutes(1))); }
+            Fix f = Exists(to) ? null : new Fix { Run = run, From = from, To = to };
+            if (f != null) { lock (gate) nameHistory.Add(f); SaveNameHistory(); }
+            List<KeyValuePair<string, string>> moved = new List<KeyValuePair<string, string>>(); bool taken = false, all;
+            try { all = MoveInto(from, to, moved, ref taken); } catch (Exception) { all = false; }
+            lock (gate)
+            {
+                foreach (KeyValuePair<string, string> m in moved)
+                {
+                    FileRec r; if (files.TryGetValue(m.Key, out r)) { files.Remove(m.Key); files[m.Value] = r; }
+                    nameFixedPaths[m.Value] = run; nameIssues.Remove(m.Key); nameBlocked.Remove(m.Key);
+                }
+                if (all) foreach (string k in nameIssues.Keys.Where(k => Util.Under(k, from)).ToList()) { nameIssues.Remove(k); nameBlocked.Remove(k); }
+                else { if (f != null) nameHistory.Remove(f); if (taken) nameBlocked[from] = "name.taken"; }
+                statsDirty = true; version++;
+            }
+            if (!all && f != null) SaveNameHistory();
+            RequestRescan(2);
+            if (!all) return taken ? -1 : 0;
+            AddActivity(Kind.NameFixed, to, null, DateTime.Now);
+            return 1 + moved.Count(m => Names.Broken(Util.SafeName(m.Key)));
+        }
+
+        bool MoveInto(string from, string to, List<KeyValuePair<string, string>> moved, ref bool taken)
+        {
+            List<Cf.WFD> l = new List<Cf.WFD>(); bool all = true;
+            if (Exists(to) && !IsDir(to)) { taken = true; return false; }
+            if (!Cf.List(from, delegate (Cf.WFD w) { l.Add(w); })) return false;
+            Directory.CreateDirectory(Native.Lp(to));
+            foreach (Cf.WFD w in l)
+            {
+                if (stopping) return false;
+                bool hidden = w.Name.StartsWith("."), dir = (w.Attr & 0x10) != 0;
+                string f = Util.Combine(from, w.Name), t = Util.Combine(to, hidden ? w.Name : Names.Compose(w.Name));
+                if (dir && !hidden && !IsLink(w) && !Names.IsPackage(w.Name)) { if (!MoveInto(f, t, moved, ref taken)) all = false; continue; }
+                int err = Native.RenameExclusive(f, t); // never overwrites; an open file stays where it is until later
+                if (err == 0) moved.Add(new KeyValuePair<string, string>(f, t)); else { all = false; if (err == 183 || err == 80) taken = true; }
+            }
+            if (all) Directory.Delete(Native.Lp(from)); // only works on an empty folder
+            return all;
         }
 
         bool Confirm(string path)

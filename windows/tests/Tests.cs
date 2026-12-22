@@ -256,6 +256,12 @@ namespace ICloudSyncStatus
                 e = Eng(r, "data-cloud4"); e.Start(); Scan(e); Fix(e); Is(File.Exists(sf), "waits at first"); e.NameStuckSeconds = 1; Thread.Sleep(1200);
                 using (File.Open(sf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { Fix(e); Is(File.Exists(sf), "not while it is open"); }
                 int[] done = Fix(e); Is(done[0] >= 2, "file and folder repaired: " + string.Join(",", done)); Eq(File.ReadAllText(r + "\\멈춘 폴더\\멈춘.txt"), "never uploaded", "content of the stuck file");
+                // a stuck folder whose joined twin exists already, with a file in the way
+                string t1 = r + "\\" + D("둥이"), t2 = r + "\\둥이"; Put(t1 + "\\" + D("가.txt"), "split"); Put(t1 + "\\sub\\" + D("나.txt"), "deep"); Put(t1 + "\\a.pages\\" + D("속.txt"), "package"); Put(t2 + "\\가.txt", "other");
+                foreach (string x in Directory.GetFiles(t1, "*", SearchOption.AllDirectories)) File.SetLastWriteTimeUtc(x, DateTime.UtcNow.AddHours(-1)); Scan(e); Fix(e); Thread.Sleep(1200); Fix(e);
+                Eq(File.ReadAllText(t1 + "\\" + D("가.txt")), "split", "file in the way: stays"); Eq(File.ReadAllText(t2 + "\\가.txt"), "other", "never overwritten"); Eq(File.ReadAllText(t2 + "\\sub\\나.txt"), "deep", "the rest is merged"); Is(File.Exists(t2 + "\\a.pages\\" + D("속.txt")), "package moved as it is");
+                Is(e.GetSnapshot().Errors.Any(x => x.Kind == ErrKind.NameConflict && x.Path == t1), "conflict is shown"); File.Delete(t2 + "\\가.txt"); Scan(e); Fix(e); Eq(File.ReadAllText(t2 + "\\가.txt"), "split", "merged after the conflict is gone"); Is(!Ls(r).Contains(D("둥이")), "old folder removed");
+                Is(!e.GetSnapshot().Activities.Any(x => x.Kind == Kind.Deleted && x.Path.StartsWith(t1)), "moves are not reported as deleted");
                 string fresh = Put(r + "\\" + D("새것.txt"), "new"); e.NameStuckSeconds = 30; Scan(e); Fix(e); Is(File.Exists(fresh), "a new file is left in peace"); File.Delete(fresh); e.Stop();
 
                 // undo while the folder is in use: nothing is forgotten, and a second try completes it
