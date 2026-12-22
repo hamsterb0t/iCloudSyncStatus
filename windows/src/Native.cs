@@ -173,6 +173,21 @@ namespace ICloudSyncStatus
             return true;
         }
 
+        [DllImport("kernel32.dll")] static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int cls, long[] buf, int size);
+        // When the file came to its place or was changed last (a file keeps its old dates when it is moved)
+        public static DateTime Changed(string path)
+        {
+            try
+            {
+                using (SafeFileHandle h = CreateFileW(Native.Lp(path), 0x80, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero))
+                {
+                    long[] b = new long[5]; // FILE_BASIC_INFO: creation, access, write, change, attributes
+                    return h.IsInvalid || !GetFileInformationByHandleEx(h, 0, b, 40) ? DateTime.MinValue : DateTime.FromFileTime(Math.Max(b[0], Math.Max(b[2], b[3])));
+                }
+            }
+            catch { return DateTime.MinValue; }
+        }
+
         [DllImport("cldapi.dll")] static extern int CfDehydratePlaceholder(SafeFileHandle h, long start, long length, int flags, IntPtr ov);
         // Removes the content from this PC. Windows refuses when the file is not in sync, pinned or in use, so nothing can get lost
         public static bool FreeUp(string path)

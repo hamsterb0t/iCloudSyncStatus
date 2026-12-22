@@ -441,9 +441,8 @@ namespace ICloudSyncStatus
                     foreach (KeyValuePair<string, FileRec> kv in nf)
                     {
                         if (!Util.UploadPending(kv.Value) || upSince.ContainsKey(kv.Key)) continue;
-                        DateTime m = new DateTime(kv.Value.Mtime, DateTimeKind.Utc).ToLocalTime(), c = m;
-                        if (first) { try { c = File.GetCreationTime(Native.Lp(kv.Key)); } catch { } if (c > m) m = c; } // an old photo that was copied in today
-                        upSince[kv.Key] = first && m < DateTime.Now ? m : DateTime.Now;
+                        DateTime m = first ? Cf.Changed(kv.Key) : DateTime.MinValue; // not the date of the file: it can be older than its stay here
+                        upSince[kv.Key] = m > DateTime.MinValue && m < DateTime.Now ? m : DateTime.Now;
                     }
                     files = nf;
                     foreach (string k in nameSeen.Keys.ToList()) if (!broken.ContainsKey(k)) nameSeen.Remove(k);

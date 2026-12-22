@@ -228,10 +228,11 @@ namespace ICloudSyncStatus
             {
                 Cloud.CloudOnly(f, id); Eq(Cf.ItemId(f), id, "item id"); Shell.SetPinned(f, true); Thread.Sleep(500);
                 Is(Util.Pinned(0x480020) && !Util.Pinned(0x580020), "excluded files are not on their way");
-                Engine e = Eng(r, "data-down"); e.StagingDir = st; e.Start(); Snapshot s = Scan(e); Eq(s.Down.Count, 1, "waiting for its download");
+                string old = Put(r + "\\old.txt", "made long ago, moved here now"); File.SetCreationTimeUtc(old, DateTime.UtcNow.AddHours(-5)); File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-5));
+                Engine e = Eng(r, "data-down"); e.StagingDir = st; e.Start(); Snapshot s = Scan(e); PendingItem o = s.Pending.FirstOrDefault(x => x.Upload); Is(o != null && (DateTime.Now - o.Since).TotalMinutes < 2, "waiting since it came here, not since it was made"); Eq(s.Down.Count, 1, "waiting for its download");
                 using (FileStream w = new FileStream(st + "\\" + id + ".bin", FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete))
                     for (int i = 0; i < 6; i++) { w.Write(new byte[500000], 0, 500000); w.Flush(); Thread.Sleep(1000); s = e.GetSnapshot(); }
-                PendingItem p = s.Pending[0]; Is(p.Done >= 2000000 && p.Done <= 3000000, "bytes so far: " + p.Done); Is(p.Speed > 200000 && p.Speed < 900000, "speed: " + p.Speed); Is(s.Down.Speed > 200000, "total speed"); e.Stop();
+                PendingItem p = s.Pending.First(x => !x.Upload); Is(p.Done >= 2000000 && p.Done <= 3000000, "bytes so far: " + p.Done); Is(p.Speed > 200000 && p.Speed < 900000, "speed: " + p.Speed); Is(s.Down.Speed > 200000, "total speed"); e.Stop();
             }
             finally { Cloud.Unregister(r); }
         }
